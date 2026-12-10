@@ -1,7 +1,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { CompositeDisposable } = require("lumine");
+const { CompositeDisposable, Disposable } = require("lumine");
 const newWindowModifier = process.platform === "darwin" ? { metaKey: true } : { ctrlKey: true };
 
 describe("Git Center worktree file gestures", () => {
@@ -109,15 +109,44 @@ describe("Git Center worktree file gestures", () => {
     });
   }
 
-  it("routes external and reveal gestures through the registered handlers", async () => {
-    const open = spyOn(external, "openExternal").and.resolveTo("");
-    const show = spyOn(external, "showInFolder").and.resolveTo("");
+  it("routes external and reveal gestures through the Open External service", async () => {
+    await lumine.packages.deactivatePackage("open-external");
+    const open = jasmine.createSpy("open worktree externally").and.resolveTo("");
+    const show = jasmine.createSpy("reveal worktree in file manager").and.resolveTo("");
+    const workspaceOpen = spyOn(lumine.workspace, "open");
+    leases.add(
+      lumine.packages.serviceHub.provide("open-external", "1.0.0", {
+        openExternal: open,
+        showInFolder: show,
+        registerHandler: () => new Disposable(),
+      }),
+    );
     expect((await click({ ctrlKey: true, altKey: true })).status).toBe("success");
     await view.selectListHost.show();
     await view.selectList.selectItemById(item.id);
     expect((await click({ altKey: true, shiftKey: true })).status).toBe("success");
     expect(open).toHaveBeenCalledOnceWith(directory);
     expect(show).toHaveBeenCalledOnceWith(directory);
+    expect(workspaceOpen).not.toHaveBeenCalled();
+  });
+
+  it("reports unavailable worktree actions after the Open External provider retires", async () => {
+    const open = spyOn(external, "openExternal").and.resolveTo("");
+    const show = spyOn(external, "showInFolder").and.resolveTo("");
+    await lumine.packages.deactivatePackage("open-external");
+    const workspaceOpen = spyOn(lumine.workspace, "open");
+
+    for (const command of [
+      "git-center:open-worktree-external",
+      "git-center:show-worktree-in-folder",
+    ]) {
+      await expectAsync(view.selectList.runAction(command)).toBeRejectedWithError(
+        "The Open External service is not available.",
+      );
+    }
+    expect(open).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
+    expect(workspaceOpen).not.toHaveBeenCalled();
   });
 
   it("opens the worktree through its platform new-window gesture without another placement action", async () => {
@@ -220,7 +249,7 @@ describe("Git Center worktree file gestures", () => {
 
   it("revalidates an eligible path only when its action executes", async () => {
     const stat = spyOn(fs, "statSync").and.returnValue({ isDirectory: () => false });
-    const open = spyOn(lumine.workspace, "open");
+    const open = spyOn(external, "openExternal");
     await view.performFileAction(item, "external");
     expect(stat).toHaveBeenCalledWith(item.path);
     expect(open).not.toHaveBeenCalled();

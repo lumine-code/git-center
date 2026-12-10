@@ -69,6 +69,7 @@ Left-click the repository tile to choose a repository, middle-click it to lock o
 
 - [`git-center.repository-setup`](docs/git-center.repository-setup.md): provided to open repository initialization and cloning workflows.
 - `launcher`: consumed to choose how to open a worktree folder.
+- `open-external`: consumed to open a worktree folder externally or reveal it in the file manager.
 - `tree-view.selection`: consumed to capture selected paths when a setup command originates in the tree.
 - `status-bar`: consumed to display the repository and branch tiles.
 
