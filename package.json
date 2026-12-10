@@ -49,6 +49,11 @@
     }
   },
   "consumedServices": {
+    "launcher": {
+      "versions": {
+        "^1.0.0": "consumeLauncher"
+      }
+    },
     "tree-view.selection": {
       "versions": {
         "^1.0.0": "consumeTreeViewSelection"

@@ -70,15 +70,8 @@ describe("Git Center worktree file gestures", () => {
 
   it("opens the chooser for the worktree folder on Alt-click", async () => {
     await lumine.packages.deactivatePackage("launcher");
-    const choose = jasmine.createSpy("choose worktree opener");
-    leases.add(
-      lumine.commands.add("lumine-workspace", {
-        "launcher:open": (event) => {
-          event.stopPropagation();
-          choose(event.detail);
-        },
-      }),
-    );
+    const choose = jasmine.createSpy("choose worktree opener").and.resolveTo();
+    leases.add(lumine.packages.serviceHub.provide("launcher", "1.0.0", { open: choose }));
     expect((await click({ altKey: true })).status).toBe("success");
     expect(choose).toHaveBeenCalledOnceWith({ path: directory, pane: view.openingPane });
   });
