@@ -222,6 +222,48 @@ describe("git-center repository switch items", () => {
   });
 });
 
+describe("git-center branch checkout groups", () => {
+  it("uses the first exact upstream match in snapshot order", () => {
+    const BranchListView = require("../lib/branch-list-view");
+    const view = Object.create(BranchListView.prototype);
+    const upstream = { ref: "refs/remotes/origin/feature" };
+    const [local, remote] = view.buildCheckoutGroups(
+      {},
+      {
+        branches: [
+          { name: "work", ref: "refs/heads/work", isHead: false, upstream },
+          { name: "current", ref: "refs/heads/current", isHead: true, upstream },
+          {
+            name: "other",
+            ref: "refs/heads/other",
+            isHead: false,
+            upstream: { ref: "refs/remotes/backup/feature" },
+          },
+        ],
+        remoteBranches: [
+          { name: "origin/feature", ref: upstream.ref, remoteName: "origin" },
+          {
+            name: "origin/HEAD",
+            ref: "refs/remotes/origin/HEAD",
+            symrefTarget: upstream.ref,
+            remoteName: "origin",
+          },
+          { name: "backup/Feature", ref: "refs/remotes/backup/Feature", remoteName: "backup" },
+        ],
+      },
+      null,
+    );
+
+    expect(local.map((item) => item.id)).toEqual(["branch:current", "branch:other", "branch:work"]);
+    expect(
+      remote.map((item) => [item.id, item.trackingBranch, item.trackingBranchCurrent]),
+    ).toEqual([
+      ["remote:backup/Feature", null, false],
+      ["remote:origin/feature", "work", false],
+    ]);
+  });
+});
+
 describe("git-center", () => {
   let mainModule;
   let repoA;
