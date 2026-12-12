@@ -36,6 +36,35 @@ function fakeRepository() {
 }
 
 describe("picker snapshot boundaries", () => {
+  it("only lets the latest live picker refresh restore scroll", async () => {
+    const { reloadPicker } = require("../lib/helpers");
+    const old = Promise.withResolvers();
+    const update = Promise.withResolvers();
+    const list = {
+      getScrollTop: jasmine.createSpy("position").and.returnValues(10, 40, 90),
+      setScrollTop: jasmine.createSpy("scroll"),
+      reload: jasmine
+        .createSpy("reload")
+        .and.returnValues(old.promise, Promise.resolve(), Promise.resolve()),
+      update: jasmine.createSpy("update").and.returnValues(Promise.resolve(), update.promise),
+    };
+    const host = { getModel: () => list, isVisible: () => true };
+    const opening = new Disposable(() => {});
+    const older = reloadPicker(host, opening);
+    await reloadPicker(host, opening);
+    old.resolve();
+    await older;
+    expect(list.update).toHaveBeenCalledTimes(1);
+    expect(list.setScrollTop).toHaveBeenCalledOnceWith(40);
+    const closing = reloadPicker(host, opening);
+    await Promise.resolve();
+    expect(list.update).toHaveBeenCalledTimes(2);
+    opening.dispose();
+    update.resolve();
+    await closing;
+    expect(list.setScrollTop).toHaveBeenCalledOnceWith(40);
+  });
+
   it("shares the worktree picker's refresh and uses a newer published HEAD for its create dialog", async () => {
     const WorktreeListView = require("../lib/worktree-list-view");
     const repository = fakeRepository();
@@ -77,6 +106,19 @@ describe("picker snapshot boundaries", () => {
     ["../lib/branch-list-view", "loadBranchItems", "buildCheckoutGroups", "requestBranchRefresh"],
     ["../lib/worktree-list-view", "loadItems", "buildWorktreeItems", "requestRefresh"],
   ]) {
+    it(`skips building obsolete rows in ${path.basename(modulePath)}`, async () => {
+      const Type = require(modulePath);
+      const repository = fakeRepository();
+      spyOn(lumine.repositories, "getActiveRepository").and.returnValue(repository);
+      const request = new AbortController();
+      const view = Object.create(Type.prototype);
+      view[build] = jasmine.createSpy(build);
+      const loading = view[load](request.signal);
+      request.abort();
+      expect(await loading).toEqual([]);
+      expect(view[build]).not.toHaveBeenCalled();
+    });
+
     it(`uses status published during the first refs refresh in ${path.basename(modulePath)}`, async () => {
       const Type = require(modulePath);
       const repository = fakeRepository();
