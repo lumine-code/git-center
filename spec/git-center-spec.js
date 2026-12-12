@@ -1240,7 +1240,7 @@ describe("git-center", () => {
     branchListView.performAction("create");
     const nameInputDialog = branchListView.branchNameDialog.inputDialog;
     expect(nameInputDialog.getInfoMessage()).toBe("Please provide a new branch name");
-    expect(nameInputDialog.getQueryEditor().getPlaceholderText()).toBe("Branch name");
+    expect(nameInputDialog.getPlaceholderText()).toBe("");
     nameInputDialog.getQueryEditor().setText("new-branch");
     await lumine.commands.dispatch(nameInputDialog.getElement(), "core:confirm");
     expect(operations.checkout).toHaveBeenCalledWith("new-branch", { createNew: true });
