@@ -52,7 +52,7 @@ module.exports = {
       ready() {
         return Boolean(
           document.querySelector(
-            ".git-center-repository-dialog lumine-text-editor[data-field='destinationPath']",
+            ".git-center-repository-dialog [data-field='destinationPath'] lumine-text-editor",
           ),
         );
       },
@@ -72,7 +72,7 @@ module.exports = {
       ready() {
         return Boolean(
           document.querySelector(
-            ".git-center-repository-dialog lumine-text-editor[data-field='sourceURL']",
+            ".git-center-repository-dialog [data-field='sourceURL'] lumine-text-editor",
           ),
         );
       },

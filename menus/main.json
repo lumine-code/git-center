@@ -37,6 +37,16 @@
           "order": 30
         },
         {
+          "label": "Remotes",
+          "group": "remote",
+          "order": 5,
+          "submenu": [
+            { "label": "Add Remote…", "command": "git-center:add-remote" },
+            { "label": "Edit Remote…", "command": "git-center:edit-remote" },
+            { "label": "Remove Remote…", "command": "git-center:remove-remote" }
+          ]
+        },
+        {
           "label": "Fetch",
           "command": "git-center:fetch",
           "group": "remote",
@@ -100,6 +110,13 @@
             {
               "type": "separator"
             },
+            {
+              "label": "Add Remote…",
+              "command": "git-center:add-remote"
+            },
+            { "label": "Edit Remote…", "command": "git-center:edit-remote" },
+            { "label": "Remove Remote…", "command": "git-center:remove-remote" },
+            { "type": "separator" },
             {
               "label": "Fetch",
               "command": "git-center:fetch"
