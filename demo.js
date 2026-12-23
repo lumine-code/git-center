@@ -2,7 +2,7 @@
 module.exports = {
   version: 1,
   dependencies: ["language-javascript", "tree-view"],
-  viewport: { width: 1200, height: 600 },
+  viewport: { width: 1200, height: 730 },
   async before() {},
   async prepare(context) {
     const { lumine, state, fixture, open } = context;
@@ -44,6 +44,7 @@ module.exports = {
       async run({ lumine, fixture, open, waitFor }) {
         const main = lumine.packages.getActivePackage("git-center").mainModule;
         main.getBranchListView().selectListHost.cancel();
+        await lumine.project.setPaths([fixture("New Project")]);
         await open("New Project/notes.md");
         void main.provideRepositorySetup().openInitializeDialog({
           directoryPath: fixture("New Project"),
@@ -67,13 +68,22 @@ module.exports = {
       id: "clone",
       file: "demo-clone.png",
       caption: "Choose a remote repository, clone destination, and remote name.",
-      async run({ lumine }) {
+      async run({ lumine, waitFor }) {
         const main = lumine.packages.getActivePackage("git-center").mainModule;
         void main.provideRepositorySetup().openCloneDialog({
           sourceURL: "https://github.com/lumine-code/lumine.git",
           destinationPath: "Cloned Project",
           remoteName: "origin",
         });
+        await waitFor(
+          () => document.querySelector(".git-center-repository-dialog [data-field=sourceURL]"),
+          "clone form",
+        );
+        document
+          .querySelector(".git-center-repository-dialog")
+          .getModel()
+          .getFieldEditor("sourceURL")
+          .clearSelections();
       },
       ready() {
         return Boolean(
