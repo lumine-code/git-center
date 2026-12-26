@@ -1,4 +1,6 @@
-const windowService = require("./helpers/window-service");
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const windowService = require("../helpers/window-service");
 describe("git-center full-scan status service lifetime", () => {
   let main, hub, consumer, bars, providers, StatusBarView;
   const tiles = (bar) =>
@@ -6,7 +8,7 @@ describe("git-center full-scan status service lifetime", () => {
       tile.getItem().matches?.(".git-center-repository,.git-center-branch"),
     );
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
     await lumine.packages.activatePackage("status-bar");
     main = (await lumine.packages.activatePackage("git-center")).mainModule;
     StatusBarView = lumine.packages.getActivePackage("status-bar").mainModule.statusBar.constructor;
@@ -29,7 +31,7 @@ describe("git-center full-scan status service lifetime", () => {
     if (!bar) {
       bar = new StatusBarView();
       bars.push(bar);
-      jasmine.attachToDOM(bar.element);
+      globalThis.attachToDOM(bar.element);
     }
     const provider = hub.provide("status-bar", "2.0.0", windowService(bar));
     providers.push(provider);
@@ -40,19 +42,19 @@ describe("git-center full-scan status service lifetime", () => {
     const first = provide(),
       second = provide(first.bar);
     await ready(first.bar);
-    expect(tiles(first.bar).length).toBe(2);
+    assert.equal(tiles(first.bar).length, 2);
     first.provider.dispose();
-    expect(tiles(first.bar).length).toBe(2);
+    assert.equal(tiles(first.bar).length, 2);
     second.provider.dispose();
-    expect(tiles(first.bar).length).toBe(0);
+    assert.ok(tiles(first.bar).length === 0);
   });
   it("retires every manually connected provider on package deactivation", async () => {
     const first = provide(),
       second = provide();
     await Promise.all([ready(first.bar), ready(second.bar)]);
     await lumine.packages.deactivatePackage("git-center");
-    expect(tiles(first.bar).length).toBe(0);
-    expect(tiles(second.bar).length).toBe(0);
+    assert.ok(tiles(first.bar).length === 0);
+    assert.ok(tiles(second.bar).length === 0);
   });
   it("keeps a later activation's exact same-payload tile alive when the old provider is withdrawn", async () => {
     const old = provide();
@@ -62,17 +64,17 @@ describe("git-center full-scan status service lifetime", () => {
     const current = provide(old.bar);
     await ready(current.bar);
     old.provider.dispose();
-    expect(tiles(current.bar).length).toBe(2);
+    assert.equal(tiles(current.bar).length, 2);
     current.provider.dispose();
-    expect(tiles(current.bar).length).toBe(0);
+    assert.ok(tiles(current.bar).length === 0);
   });
 
-  it("cleans staged views when tile creation reenters package deactivation", async () => {
+  it("cleans staged views when tile creation reenters package deactivation", async (t) => {
     const bar = new StatusBarView();
     bars.push(bar);
     const add = bar.addLeftTile.bind(bar);
     let staged;
-    spyOn(bar, "addLeftTile").and.callFake((options) => {
+    t.mock.method(bar, "addLeftTile", (options) => {
       staged = options.item;
       const tile = add(options);
       main.deactivate();
@@ -80,19 +82,19 @@ describe("git-center full-scan status service lifetime", () => {
     });
     const lease = main.consumeStatusBar(windowService(bar));
     await ready(bar);
-    expect(tiles(bar).length).toBe(0);
-    expect(lumine.tooltips.findTooltips(staged)).toEqual([]);
+    assert.ok(tiles(bar).length === 0);
+    assert.deepEqual(lumine.tooltips.findTooltips(staged), []);
     lease.dispose();
   });
 
-  it("does not destroy a replacement picker and tiles created while an old tile is disposed", async () => {
+  it("does not destroy a replacement picker and tiles created while an old tile is disposed", async (t) => {
     const oldView = main.getRepositoryListView();
     const entry = provide();
     await ready(entry.bar);
     const tile = tiles(entry.bar)[0],
       destroy = tile.destroy.bind(tile);
     let currentView, currentLease;
-    spyOn(tile, "destroy").and.callFake(() => {
+    t.mock.method(tile, "destroy", () => {
       main.activate();
       currentView = main.getRepositoryListView();
       currentView.selectListHost.show();
@@ -101,9 +103,9 @@ describe("git-center full-scan status service lifetime", () => {
     });
     main.deactivate();
     await ready(entry.bar);
-    expect(currentView).not.toBe(oldView);
-    expect(currentView.selectListHost.isVisible()).toBe(true);
-    expect(tiles(entry.bar).length).toBe(2);
+    assert.notEqual(currentView, oldView);
+    assert.equal(currentView.selectListHost.isVisible(), true);
+    assert.equal(tiles(entry.bar).length, 2);
     currentLease.dispose();
   });
 });

@@ -1,7 +1,8 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Git Center pickers in editor windows", () => {
   beforeEach(async () => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("git-center");
   });
   afterEach(async () => {
@@ -19,17 +20,18 @@ describe("Git Center pickers in editor windows", () => {
     await main.togglePicker(extra, "repositoryListView");
     const local = main.getRepositoryListView(workspace.getMainWindow());
     const remote = main.getRepositoryListView(extra);
-    expect(local.selectListHost.isVisible()).toBe(true);
-    expect(remote.selectList.getElement().ownerDocument).toBe(extra.getDocument());
+    assert.equal(local.selectListHost.isVisible(), true);
+    assert.equal(remote.selectList.getElement().ownerDocument, extra.getDocument());
     await local.selectList.setQuery("local");
     await remote.selectList.setQuery("remote");
-    expect(local.selectList.getQuery()).toBe("local");
+    assert.equal(local.selectList.getQuery(), "local");
     const branch = main.getBranchListView(extra);
     branch.branchNameDialog.inputDialogHost.getPanel();
-    expect(branch.branchNameDialog.inputDialog.getElement().ownerDocument).toBe(
+    assert.equal(
+      branch.branchNameDialog.inputDialog.getElement().ownerDocument,
       extra.getDocument(),
     );
     await workspace.attachWindow(extra);
-    expect(main.pickerWindows.has(extra)).toBe(false);
+    assert.equal(main.pickerWindows.has(extra), false);
   });
 });

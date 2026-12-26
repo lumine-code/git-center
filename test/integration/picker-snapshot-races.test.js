@@ -1,10 +1,12 @@
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 const { Disposable } = require("lumine");
 const DialogSource = require(
   path.resolve(path.dirname(require.resolve("lumine")), "..", "src", "dialog-source"),
 );
 
-function fakeRepository() {
+function fakeRepository(t) {
   const listeners = { status: new Set(), refs: new Set() };
   const state = {
     status: { initialized: true, generation: 1, files: [] },
@@ -27,26 +29,37 @@ function fakeRepository() {
     getStatusSnapshot: () => state.status,
     getRefsSnapshot: () => state.refs,
     ensureStatusSnapshot: () => Promise.resolve(state.status),
-    refreshRefsSnapshot: jasmine
-      .createSpy("refreshRefsSnapshot")
-      .and.callFake(() => Promise.resolve(state.refs)),
+    refreshRefsSnapshot: t.mock.fn(() => Promise.resolve(state.refs)),
     onDidChangeStatusSnapshot: (callback) => subscribe("status", callback),
     onDidChangeRefsSnapshot: (callback) => subscribe("refs", callback),
   };
 }
 
 describe("picker snapshot boundaries", () => {
-  it("only lets the latest live picker refresh restore scroll", async () => {
-    const { reloadPicker } = require("../lib/helpers");
+  it("only lets the latest live picker refresh restore scroll", async (t) => {
+    const { reloadPicker } = require("../../lib/helpers");
     const old = Promise.withResolvers();
     const update = Promise.withResolvers();
     const list = {
-      getScrollTop: jasmine.createSpy("position").and.returnValues(10, 40, 90),
-      setScrollTop: jasmine.createSpy("scroll"),
-      reload: jasmine
-        .createSpy("reload")
-        .and.returnValues(old.promise, Promise.resolve(), Promise.resolve()),
-      update: jasmine.createSpy("update").and.returnValues(Promise.resolve(), update.promise),
+      getScrollTop: t.mock.fn(
+        (
+          (values) => () =>
+            values.shift()
+        )([10, 40, 90]),
+      ),
+      setScrollTop: t.mock.fn(),
+      reload: t.mock.fn(
+        (
+          (values) => () =>
+            values.shift()
+        )([old.promise, Promise.resolve(), Promise.resolve()]),
+      ),
+      update: t.mock.fn(
+        (
+          (values) => () =>
+            values.shift()
+        )([Promise.resolve(), update.promise]),
+      ),
     };
     const host = { getModel: () => list, isVisible: () => true };
     const opening = new Disposable(() => {});
@@ -54,20 +67,26 @@ describe("picker snapshot boundaries", () => {
     await reloadPicker(host, opening);
     old.resolve();
     await older;
-    expect(list.update).toHaveBeenCalledTimes(1);
-    expect(list.setScrollTop).toHaveBeenCalledOnceWith(40);
+    assert.equal(list.update.mock.callCount(), 1);
+    assert.deepEqual(
+      list.setScrollTop.mock.calls.map((call) => call.arguments),
+      [[40]],
+    );
     const closing = reloadPicker(host, opening);
     await Promise.resolve();
-    expect(list.update).toHaveBeenCalledTimes(2);
+    assert.equal(list.update.mock.callCount(), 2);
     opening.dispose();
     update.resolve();
     await closing;
-    expect(list.setScrollTop).toHaveBeenCalledOnceWith(40);
+    assert.deepEqual(
+      list.setScrollTop.mock.calls.map((call) => call.arguments),
+      [[40]],
+    );
   });
 
-  it("shares the worktree picker's refresh and uses a newer published HEAD for its create dialog", async () => {
-    const WorktreeListView = require("../lib/worktree-list-view");
-    const repository = fakeRepository();
+  it("shares the worktree picker's refresh and uses a newer published HEAD for its create dialog", async (t) => {
+    const WorktreeListView = require("../../lib/worktree-list-view");
+    const repository = fakeRepository(t);
     const loaded = repository.state.refs;
     let finish;
     const view = Object.create(WorktreeListView.prototype);
@@ -78,61 +97,81 @@ describe("picker snapshot boundaries", () => {
         finish = resolve;
       }),
     };
-    view.textDialog = { show: jasmine.createSpy("create worktree dialog") };
-    repository.ensureRefsSnapshot = jasmine.createSpy("ensure refs").and.resolveTo(loaded);
+    view.textDialog = { show: t.mock.fn() };
+    repository.ensureRefsSnapshot = t.mock.fn(
+      ((value) => () => {
+        return Promise.resolve(value);
+      })(loaded),
+    );
     const opening = view.showCreateDialog(repository);
     repository.state.refs = { ...loaded, generation: 2, head: { name: "newer" } };
     finish(loaded);
     await opening;
-    expect(path.basename(view.textDialog.show.calls.mostRecent().args[0].value)).toBe("repo-newer");
-    expect(repository.refreshRefsSnapshot).not.toHaveBeenCalled();
-    expect(repository.ensureRefsSnapshot).not.toHaveBeenCalled();
+    assert.equal(
+      path.basename(view.textDialog.show.mock.calls.at(-1).arguments[0].value),
+      "repo-newer",
+    );
+    assert.equal(repository.refreshRefsSnapshot.mock.callCount(), 0);
+    assert.equal(repository.ensureRefsSnapshot.mock.callCount(), 0);
   });
 
-  it("ensures refs only when the create dialog has no picker refresh to share", async () => {
-    const WorktreeListView = require("../lib/worktree-list-view");
-    const repository = fakeRepository();
-    repository.ensureRefsSnapshot = jasmine
-      .createSpy("ensure refs")
-      .and.resolveTo(repository.state.refs);
+  it("ensures refs only when the create dialog has no picker refresh to share", async (t) => {
+    const WorktreeListView = require("../../lib/worktree-list-view");
+    const repository = fakeRepository(t);
+    repository.ensureRefsSnapshot = t.mock.fn(
+      ((value) => () => {
+        return Promise.resolve(value);
+      })(repository.state.refs),
+    );
     const view = Object.create(WorktreeListView.prototype);
-    view.textDialog = { show: jasmine.createSpy("create worktree dialog") };
+    view.textDialog = { show: t.mock.fn() };
     await view.showCreateDialog(repository);
-    expect(repository.ensureRefsSnapshot).toHaveBeenCalledOnceWith();
-    expect(repository.refreshRefsSnapshot).not.toHaveBeenCalled();
+    assert.deepEqual(
+      repository.ensureRefsSnapshot.mock.calls.map((call) => call.arguments),
+      [[]],
+    );
+    assert.equal(repository.refreshRefsSnapshot.mock.callCount(), 0);
   });
 
   for (const [modulePath, load, build, refresh] of [
-    ["../lib/branch-list-view", "loadBranchItems", "buildCheckoutGroups", "requestBranchRefresh"],
-    ["../lib/worktree-list-view", "loadItems", "buildWorktreeItems", "requestRefresh"],
+    [
+      "../../lib/branch-list-view",
+      "loadBranchItems",
+      "buildCheckoutGroups",
+      "requestBranchRefresh",
+    ],
+    ["../../lib/worktree-list-view", "loadItems", "buildWorktreeItems", "requestRefresh"],
   ]) {
-    it(`skips building obsolete rows in ${path.basename(modulePath)}`, async () => {
+    it(`skips building obsolete rows in ${path.basename(modulePath)}`, async (t) => {
       const Type = require(modulePath);
-      const repository = fakeRepository();
-      spyOn(lumine.repositories, "getActiveRepository").and.returnValue(repository);
+      const repository = fakeRepository(t);
+      const getActiveRepositoryResult = repository;
+      t.mock.method(lumine.repositories, "getActiveRepository", () => getActiveRepositoryResult);
       const request = new AbortController();
       const view = Object.create(Type.prototype);
-      view[build] = jasmine.createSpy(build);
+      view[build] = t.mock.fn();
       const loading = view[load](request.signal);
       request.abort();
-      expect(await loading).toEqual([]);
-      expect(view[build]).not.toHaveBeenCalled();
+      assert.deepEqual(await loading, []);
+      assert.equal(view[build].mock.callCount(), 0);
     });
 
-    it(`uses status published during the first refs refresh in ${path.basename(modulePath)}`, async () => {
+    it(`uses status published during the first refs refresh in ${path.basename(modulePath)}`, async (t) => {
       const Type = require(modulePath);
-      const repository = fakeRepository();
+      const repository = fakeRepository(t);
       let finishRefs;
-      repository.refreshRefsSnapshot.and.returnValue(
-        new Promise((resolve) => (finishRefs = resolve)),
-      );
-      spyOn(lumine.repositories, "getActiveRepository").and.returnValue(repository);
+      const mockResult = new Promise((resolve) => (finishRefs = resolve));
+      repository.refreshRefsSnapshot.mock.mockImplementation(() => mockResult);
+      const getActiveRepositoryResult2 = repository;
+      t.mock.method(lumine.repositories, "getActiveRepository", () => getActiveRepositoryResult2);
       const view = Object.create(Type.prototype);
       view.selectListHost = { isVisible: () => true };
-      view[refresh] = jasmine.createSpy(refresh).and.resolveTo();
-      view[build] = jasmine
-        .createSpy(build)
-        .and.returnValue(load === "loadBranchItems" ? [[], [], []] : []);
+      view[refresh] = t.mock.fn(async () => {});
+      view[build] = t.mock.fn(
+        ((value) => () => {
+          return value;
+        })(load === "loadBranchItems" ? [[], [], []] : []),
+      );
       view.observeActiveRepository();
       try {
         const loading = view[load]();
@@ -144,9 +183,9 @@ describe("picker snapshot boundaries", () => {
         for (const callback of repository.listeners.status) callback();
         finishRefs(repository.state.refs);
         await loading;
-        expect(view[build].calls.mostRecent().args[2].added).toBe(1);
-        expect(view[refresh]).not.toHaveBeenCalled();
-        expect(repository.refreshRefsSnapshot).toHaveBeenCalledTimes(1);
+        assert.equal(view[build].mock.calls.at(-1).arguments[2].added, 1);
+        assert.equal(view[refresh].mock.callCount(), 0);
+        assert.equal(repository.refreshRefsSnapshot.mock.callCount(), 1);
       } finally {
         view.stopObservingActiveRepository();
       }
@@ -154,21 +193,23 @@ describe("picker snapshot boundaries", () => {
   }
 
   for (const [modulePath, hostIndex, rowMatches] of [
-    ["../lib/branch-list-view", 0, (item) => item.branch === "added-while-suspended"],
-    ["../lib/branch-list-view", 1, (item) => item.reference === "added-while-suspended"],
-    ["../lib/worktree-list-view", 0, (item) => item.path === path.normalize("/other")],
+    ["../../lib/branch-list-view", 0, (item) => item.branch === "added-while-suspended"],
+    ["../../lib/branch-list-view", 1, (item) => item.reference === "added-while-suspended"],
+    ["../../lib/worktree-list-view", 0, (item) => item.path === path.normalize("/other")],
   ]) {
-    it(`reloads hidden-flow changes in ${path.basename(modulePath)} host ${hostIndex} without refreshing Git again`, async () => {
+    it(`reloads hidden-flow changes in ${path.basename(modulePath)} host ${hostIndex} without refreshing Git again`, async (t) => {
       const Type = require(modulePath);
-      const repository = fakeRepository();
-      spyOn(lumine.repositories, "getActiveRepository").and.returnValue(repository);
-      spyOn(lumine.workspace, "addInputDialog").and.returnValue({
+      const repository = fakeRepository(t);
+      const getActiveRepositoryResult3 = repository;
+      t.mock.method(lumine.repositories, "getActiveRepository", () => getActiveRepositoryResult3);
+      const addInputDialogResult = {
         getModel: () => ({}),
         onDidHide: () => new Disposable(),
         destroy: () => Promise.resolve(),
-      });
+      };
+      t.mock.method(lumine.workspace, "addInputDialog", () => addInputDialogResult);
       const hosts = [];
-      spyOn(lumine.workspace, "addSelectList").and.callFake((options) => {
+      t.mock.method(lumine.workspace, "addSelectList", (options) => {
         const callbacks = {};
         const model = {
           loads: 0,
@@ -244,9 +285,9 @@ describe("picker snapshot boundaries", () => {
         const rows = Array.isArray(model.publication)
           ? model.publication
           : model.publication.sections.flatMap((section) => section.items);
-        expect(rows.some(rowMatches)).toBe(true);
-        expect(model.loads).toBe(2);
-        expect(repository.refreshRefsSnapshot).toHaveBeenCalledTimes(1);
+        assert.equal(rows.some(rowMatches), true);
+        assert.equal(model.loads, 2);
+        assert.equal(repository.refreshRefsSnapshot.mock.callCount(), 1);
       } finally {
         await view.destroy();
       }

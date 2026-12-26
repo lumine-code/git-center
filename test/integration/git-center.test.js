@@ -1,3 +1,6 @@
+const { describe, it, beforeEach, afterEach } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -10,8 +13,8 @@ const {
   statusChips,
   statusTooltipLine,
   summarizeStatus,
-} = require("../lib/status-summary");
-const { buildRepositoryItems, headUpstream } = require("../lib/helpers");
+} = require("../../lib/status-summary");
+const { buildRepositoryItems, headUpstream } = require("../../lib/helpers");
 
 function makeWorkdir(prefix) {
   return fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
@@ -89,7 +92,7 @@ describe("git-center status summary", () => {
     );
 
     // A rename counts as modified, and a deletion staged or not counts as removed.
-    expect(summary).toEqual({ added: 2, modified: 2, removed: 2, conflicted: 1 });
+    assert.deepEqual(summary, { added: 2, modified: 2, removed: 2, conflicted: 1 });
   });
 
   it("counts a file that is staged and then edited again only once", () => {
@@ -98,133 +101,156 @@ describe("git-center status summary", () => {
     const summary = summarizeStatus(
       statusSnapshot([statusEntry({ indexStatus: "M", worktreeStatus: "M" })]),
     );
-    expect(summary).toEqual({ added: 0, modified: 1, removed: 0, conflicted: 0 });
+    assert.deepEqual(summary, { added: 0, modified: 1, removed: 0, conflicted: 0 });
   });
 
   it("reports nothing before the first snapshot has loaded", () => {
-    expect(summarizeStatus(null)).toBeNull();
-    expect(summarizeStatus({ initialized: false, files: [] })).toBeNull();
-    expect(statusChips(null)).toEqual([]);
-    expect(statusTooltipLine(null)).toBeNull();
+    assert.equal(summarizeStatus(null), null);
+    assert.equal(summarizeStatus({ initialized: false, files: [] }), null);
+    assert.deepEqual(statusChips(null), []);
+    assert.equal(statusTooltipLine(null), null);
   });
 
   it("emits a chip only for kinds that have something to report", () => {
-    expect(statusChips(summarizeStatus(statusSnapshot([])))).toEqual([]);
+    assert.deepEqual(statusChips(summarizeStatus(statusSnapshot([]))), []);
 
     const chips = statusChips({ added: 3, modified: 12, removed: 1, conflicted: 0 });
-    expect(chips.map((chip) => chip.text)).toEqual(["+3", "~12", "-1"]);
+    assert.deepEqual(
+      chips.map((chip) => chip.text),
+      ["+3", "~12", "-1"],
+    );
     // Colors come from core's shared classes, never from this package.
-    expect(chips.map((chip) => chip.className)).toEqual([
-      "git-center-count status-added",
-      "git-center-count status-modified",
-      "git-center-count status-removed",
-    ]);
-    expect(statusTooltipLine({ added: 3, modified: 12, removed: 1, conflicted: 0 })).toBe(
+    assert.deepEqual(
+      chips.map((chip) => chip.className),
+      [
+        "git-center-count status-added",
+        "git-center-count status-modified",
+        "git-center-count status-removed",
+      ],
+    );
+    assert.equal(
+      statusTooltipLine({ added: 3, modified: 12, removed: 1, conflicted: 0 }),
       "3 added, 12 modified, 1 deleted",
     );
   });
 
   it("describes upstream divergence, or that the upstream is gone", () => {
-    expect(divergenceChips(null)).toEqual([]);
-    expect(divergenceChips({ name: "origin/main", ahead: 0, behind: 0 })).toEqual([]);
+    assert.deepEqual(divergenceChips(null), []);
+    assert.deepEqual(divergenceChips({ name: "origin/main", ahead: 0, behind: 0 }), []);
 
     const chips = divergenceChips({ name: "origin/main", ahead: 2, behind: 1 });
-    expect(chips.map((chip) => chip.text)).toEqual(["↑2", "↓1"]);
-    expect(chips.map((chip) => chip.direction)).toEqual(["↑", "↓"]);
-    expect(divergenceTooltipLine({ name: "origin/main", ahead: 2, behind: 1 })).toBe(
+    assert.deepEqual(
+      chips.map((chip) => chip.text),
+      ["↑2", "↓1"],
+    );
+    assert.deepEqual(
+      chips.map((chip) => chip.direction),
+      ["↑", "↓"],
+    );
+    assert.equal(
+      divergenceTooltipLine({ name: "origin/main", ahead: 2, behind: 1 }),
       "2 ahead, 1 behind of origin/main",
     );
-    expect(divergenceTooltipLine({ name: "origin/main", ahead: 0, behind: 0 })).toBe(
+    assert.equal(
+      divergenceTooltipLine({ name: "origin/main", ahead: 0, behind: 0 }),
       "Up to date with origin/main",
     );
 
     // A deleted upstream makes the counts meaningless, so they are not shown.
     const gone = divergenceChips({ name: "origin/old", ahead: 4, behind: 0, gone: true });
-    expect(gone.map((chip) => chip.text)).toEqual(["gone"]);
-    expect(divergenceTooltipLine({ name: "origin/old", gone: true })).toBe(
+    assert.deepEqual(
+      gone.map((chip) => chip.text),
+      ["gone"],
+    );
+    assert.equal(
+      divergenceTooltipLine({ name: "origin/old", gone: true }),
       "Upstream origin/old is gone",
     );
   });
 });
 
 describe("git-center repository switch items", () => {
-  function repository(name, snapshot) {
+  function stubRepository(t, name, snapshot) {
     return {
-      ensureStatusSnapshot: jasmine
-        .createSpy(`${name}:ensureStatusSnapshot`)
-        .and.returnValue(Promise.resolve(snapshot)),
-      ensureRefsSnapshot: jasmine.createSpy(`${name}:ensureRefsSnapshot`),
+      ensureStatusSnapshot: t.mock.fn(
+        ((value) => () => {
+          return value;
+        })(Promise.resolve(snapshot)),
+      ),
+      ensureRefsSnapshot: t.mock.fn(),
       getStatusSnapshot: () => snapshot,
-      getRefsSnapshot: jasmine.createSpy(`${name}:getRefsSnapshot`),
+      getRefsSnapshot: t.mock.fn(),
       getShortHead: () => "",
       getWorkingDirectory: () => path.join(os.tmpdir(), name),
     };
   }
 
-  it("loads only status and builds one row for regular, detached, and unborn heads", async () => {
-    const regular = repository("regular", statusSnapshot([]));
+  it("loads only status and builds one row for regular, detached, and unborn heads", async (t) => {
+    const regular = stubRepository(t, "regular", statusSnapshot([]));
     regular.getStatusSnapshot = () => ({
       ...statusSnapshot([]),
       head: { name: "main", oid: "1111111", detached: false, unborn: false },
       upstream: { name: "origin/main", ahead: 2, behind: 1 },
     });
-    regular.ensureStatusSnapshot.and.callFake(() => Promise.resolve(regular.getStatusSnapshot()));
+    regular.ensureStatusSnapshot.mock.mockImplementation(() =>
+      Promise.resolve(regular.getStatusSnapshot()),
+    );
 
-    const detached = repository("detached", {
+    const detached = stubRepository(t, "detached", {
       ...statusSnapshot([]),
       head: { name: null, oid: "1234567890abcdef", detached: true, unborn: false },
       upstream: null,
     });
-    const unborn = repository("unborn", {
+    const unborn = stubRepository(t, "unborn", {
       ...statusSnapshot([]),
       head: { name: "future", oid: null, detached: false, unborn: true },
       upstream: null,
     });
-    spyOn(lumine.repositories, "getActiveRepository").and.returnValue(unborn);
+    const getActiveRepositoryResult = unborn;
+    t.mock.method(lumine.repositories, "getActiveRepository", () => getActiveRepositoryResult);
 
     const items = buildRepositoryItems([regular, detached, unborn]);
 
-    expect(items.length).toBe(3);
-    expect(items[0].repository).toBe(unborn);
-    expect(items.find((item) => item.repository === regular)).toEqual(
-      jasmine.objectContaining({
+    assert.equal(items.length, 3);
+    assert.equal(items[0].repository, unborn);
+    assert.partialDeepStrictEqual(
+      items.find((item) => item.repository === regular),
+      {
         branch: "main",
         current: true,
         upstream: { name: "origin/main", ahead: 2, behind: 1 },
-      }),
+      },
     );
-    expect(items.find((item) => item.repository === detached).branch).toBe("1234567");
-    expect(items.find((item) => item.repository === unborn).branch).toBe("future");
+    assert.equal(items.find((item) => item.repository === detached).branch, "1234567");
+    assert.equal(items.find((item) => item.repository === unborn).branch, "future");
     for (const itemRepository of [regular, detached, unborn]) {
-      expect(itemRepository.ensureStatusSnapshot).not.toHaveBeenCalled();
-      expect(itemRepository.ensureRefsSnapshot).not.toHaveBeenCalled();
-      expect(itemRepository.getRefsSnapshot).not.toHaveBeenCalled();
+      assert.equal(itemRepository.ensureStatusSnapshot.mock.callCount(), 0);
+      assert.equal(itemRepository.ensureRefsSnapshot.mock.callCount(), 0);
+      assert.equal(itemRepository.getRefsSnapshot.mock.callCount(), 0);
     }
   });
 
-  it("keeps a repository reachable before its status loads", () => {
-    const broken = repository("broken", { initialized: false, files: [] });
-    spyOn(lumine.repositories, "getActiveRepository").and.returnValue(null);
+  it("keeps a repository reachable before its status loads", (t) => {
+    const broken = stubRepository(t, "broken", { initialized: false, files: [] });
+    t.mock.method(lumine.repositories, "getActiveRepository", () => null);
 
     const items = buildRepositoryItems([broken]);
 
-    expect(items.length).toBe(1);
-    expect(items[0]).toEqual(
-      jasmine.objectContaining({
-        repository: broken,
-        branch: null,
-        current: true,
-        status: null,
-        upstream: null,
-      }),
-    );
-    expect(broken.ensureRefsSnapshot).not.toHaveBeenCalled();
+    assert.equal(items.length, 1);
+    assert.partialDeepStrictEqual(items[0], {
+      repository: broken,
+      branch: null,
+      current: true,
+      status: null,
+      upstream: null,
+    });
+    assert.equal(broken.ensureRefsSnapshot.mock.callCount(), 0);
   });
 });
 
 describe("git-center branch checkout groups", () => {
   it("uses the first exact upstream match in snapshot order", () => {
-    const BranchListView = require("../lib/branch-list-view");
+    const BranchListView = require("../../lib/branch-list-view");
     const view = Object.create(BranchListView.prototype);
     const upstream = { ref: "refs/remotes/origin/feature" };
     const [local, remote] = view.buildCheckoutGroups(
@@ -254,13 +280,17 @@ describe("git-center branch checkout groups", () => {
       null,
     );
 
-    expect(local.map((item) => item.id)).toEqual(["branch:current", "branch:other", "branch:work"]);
-    expect(
+    assert.deepEqual(
+      local.map((item) => item.id),
+      ["branch:current", "branch:other", "branch:work"],
+    );
+    assert.deepEqual(
       remote.map((item) => [item.id, item.trackingBranch, item.trackingBranchCurrent]),
-    ).toEqual([
-      ["remote:backup/Feature", null, false],
-      ["remote:origin/feature", "work", false],
-    ]);
+      [
+        ["remote:backup/Feature", null, false],
+        ["remote:origin/feature", "work", false],
+      ],
+    );
   });
 });
 
@@ -270,7 +300,7 @@ describe("git-center", () => {
   let repoB;
 
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     await lumine.packages.activatePackage("status-bar");
     mainModule = (await lumine.packages.activatePackage("git-center")).mainModule;
 
@@ -296,36 +326,36 @@ describe("git-center", () => {
     repositoryView.update();
     branchView.update();
 
-    expect(repositoryView.element.style.display).toBe("");
-    expect(repositoryView.nameLabel.textContent).toBe(path.basename(repoA.workingDirectory));
-    expect(branchView.branchLabel.textContent).toBe("main");
+    assert.equal(repositoryView.element.style.display, "");
+    assert.equal(repositoryView.nameLabel.textContent, path.basename(repoA.workingDirectory));
+    assert.equal(branchView.branchLabel.textContent, "main");
 
     lumine.repositories.setActiveRepository(repoB.repository);
-    expect(repositoryView.nameLabel.textContent).toBe(path.basename(repoB.workingDirectory));
+    assert.equal(repositoryView.nameLabel.textContent, path.basename(repoB.workingDirectory));
 
     lumine.repositories.setActiveRepository(repoB.repository, { pin: true });
-    expect(repositoryView.icon.classList.contains("icon-lock")).toBe(true);
-    expect(repositoryView.icon.classList.contains("icon-repo")).toBe(false);
+    assert.equal(repositoryView.icon.classList.contains("icon-lock"), true);
+    assert.equal(repositoryView.icon.classList.contains("icon-repo"), false);
     lumine.repositories.setActiveRepository(null);
   });
 
-  it("keeps the branch tile current without subscribing to full refs", () => {
-    const BranchStatusView = require("../lib/branch-status-view");
-    const refsInterest = spyOn(repoA.repository, "onDidChangeRefsSnapshot").and.callThrough();
-    const refsRead = spyOn(repoA.repository, "getRefsSnapshot").and.callThrough();
+  it("keeps the branch tile current without subscribing to full refs", (t) => {
+    const BranchStatusView = require("../../lib/branch-status-view");
+    const refsInterest = t.mock.method(repoA.repository, "onDidChangeRefsSnapshot");
+    const refsRead = t.mock.method(repoA.repository, "getRefsSnapshot");
     const view = new BranchStatusView();
     try {
       view.update();
-      expect(view.branchLabel.textContent).toBe("main");
-      expect(refsInterest).not.toHaveBeenCalled();
-      expect(refsRead).not.toHaveBeenCalled();
-      expect(repoA.repository.refsSnapshotSubscriberCount).toBe(0);
+      assert.equal(view.branchLabel.textContent, "main");
+      assert.equal(refsInterest.mock.callCount(), 0);
+      assert.equal(refsRead.mock.callCount(), 0);
+      assert.ok(repoA.repository.refsSnapshotSubscriberCount === 0);
     } finally {
       view.destroy();
     }
   });
 
-  it("uses fresh status for the tile while full-ref consumers retain their preference", () => {
+  it("uses fresh status for the tile while full-ref consumers retain their preference", (t) => {
     const current = { name: "origin/current", ahead: 0, behind: 0, gone: true };
     const previous = { name: "origin/previous", ahead: 0, behind: 0 };
     const repository = {
@@ -334,36 +364,38 @@ describe("git-center", () => {
         head: { unborn: false, detached: false },
         upstream: current,
       }),
-      getRefsSnapshot: jasmine
-        .createSpy("getRefsSnapshot")
-        .and.returnValue({ initialized: true, branches: [{ isHead: true, upstream: previous }] }),
+      getRefsSnapshot: t.mock.fn(
+        ((value) => () => {
+          return value;
+        })({ initialized: true, branches: [{ isHead: true, upstream: previous }] }),
+      ),
     };
-    expect(headUpstream(repository, { preferStatus: true })).toBe(current);
-    expect(repository.getRefsSnapshot).not.toHaveBeenCalled();
-    expect(headUpstream(repository)).toBe(previous);
+    assert.equal(headUpstream(repository, { preferStatus: true }), current);
+    assert.equal(repository.getRefsSnapshot.mock.callCount(), 0);
+    assert.equal(headUpstream(repository), previous);
     for (const head of [{ unborn: true }, { detached: true }]) {
       repository.getStatusSnapshot = () => ({ initialized: true, head, upstream: current });
-      expect(headUpstream(repository, { preferStatus: true })).toBeNull();
+      assert.equal(headUpstream(repository, { preferStatus: true }), null);
     }
   });
 
-  it("describes tile state and the primary action in plain tooltips", () => {
-    const add = spyOn(lumine.tooltips, "add").and.callThrough();
+  it("describes tile state and the primary action in plain tooltips", (t) => {
+    const add = t.mock.method(lumine.tooltips, "add");
     const repositoryView = mainModule.repositoryStatusView;
     const branchView = mainModule.branchStatusView;
     const titleFor = (element) =>
-      add.calls
-        .allArgs()
+      add.mock.calls
+        .map((call) => call.arguments)
         .filter(([target]) => target === element)
         .at(-1)[1].title;
     repositoryView.update();
     branchView.update();
-    expect(titleFor(repositoryView.element)).toContain("Click to select a repository.");
-    expect(titleFor(branchView.element)).toContain("Click to select a branch.");
-    expect(titleFor(repositoryView.element)).not.toContain("LMB");
-    expect(titleFor(repositoryView.element)).not.toContain("MMB");
+    assert.ok(titleFor(repositoryView.element).includes("Click to select a repository."));
+    assert.ok(titleFor(branchView.element).includes("Click to select a branch."));
+    assert.ok(!titleFor(repositoryView.element).includes("LMB"));
+    assert.ok(!titleFor(repositoryView.element).includes("MMB"));
     lumine.repositories.setActiveRepository(repoA.repository, { pin: true });
-    expect(titleFor(repositoryView.element)).toContain("Repository locked.");
+    assert.ok(titleFor(repositoryView.element).includes("Repository locked."));
   });
 
   it("animates the branch tile while remote operations are running", async () => {
@@ -425,18 +457,18 @@ describe("git-center", () => {
         pendingOperation = operation.invoke();
         await conditionPromise(() => runningOperation === operation.name);
 
-        expect(branchView.branchIcon.classList.contains("icon-git-branch")).toBe(false);
-        expect(branchView.branchIcon.classList.contains(operation.iconClass)).toBe(true);
-        expect(branchView.branchIcon.classList.contains(operation.animationClass)).toBe(true);
-        expect(branchView.element.getAttribute("aria-busy")).toBe("true");
+        assert.equal(branchView.branchIcon.classList.contains("icon-git-branch"), false);
+        assert.equal(branchView.branchIcon.classList.contains(operation.iconClass), true);
+        assert.equal(branchView.branchIcon.classList.contains(operation.animationClass), true);
+        assert.equal(branchView.element.getAttribute("aria-busy"), "true");
 
         finishOperation();
         await pendingOperation;
 
-        expect(branchView.branchIcon.classList.contains("icon-git-branch")).toBe(true);
-        expect(branchView.branchIcon.classList.contains(operation.iconClass)).toBe(false);
-        expect(branchView.branchIcon.classList.contains(operation.animationClass)).toBe(false);
-        expect(branchView.element.hasAttribute("aria-busy")).toBe(false);
+        assert.equal(branchView.branchIcon.classList.contains("icon-git-branch"), true);
+        assert.equal(branchView.branchIcon.classList.contains(operation.iconClass), false);
+        assert.equal(branchView.branchIcon.classList.contains(operation.animationClass), false);
+        assert.equal(branchView.element.hasAttribute("aria-busy"), false);
       }
     } finally {
       finishOperation?.();
@@ -445,139 +477,153 @@ describe("git-center", () => {
     }
   });
 
-  it("keeps the repository tile visible but hides the branch tile without a repository", () => {
+  it("keeps the repository tile visible but hides the branch tile without a repository", (t) => {
     const repositoryView = mainModule.repositoryStatusView;
     const branchView = mainModule.branchStatusView;
     const outsideDir = makeWorkdir("git-center-outside-");
-    spyOn(lumine.repositories, "getActiveRepository").and.returnValue(null);
-    spyOn(lumine.repositories, "getActiveRepositoryContext").and.returnValue({
+    t.mock.method(lumine.repositories, "getActiveRepository", () => null);
+    const getActiveRepositoryContextResult = {
       repository: null,
       workingDirectory: outsideDir,
       pinned: false,
-    });
+    };
+    t.mock.method(
+      lumine.repositories,
+      "getActiveRepositoryContext",
+      () => getActiveRepositoryContextResult,
+    );
 
     repositoryView.update();
     branchView.update();
 
-    expect(repositoryView.element.style.display).toBe("");
-    expect(repositoryView.element.classList.contains("no-repository")).toBe(true);
-    expect(repositoryView.nameLabel.textContent).toBe(path.basename(outsideDir));
+    assert.equal(repositoryView.element.style.display, "");
+    assert.equal(repositoryView.element.classList.contains("no-repository"), true);
+    assert.equal(repositoryView.nameLabel.textContent, path.basename(outsideDir));
     // There is no branch to switch, so the branch tile hides entirely.
-    expect(branchView.element.style.display).toBe("none");
+    assert.equal(branchView.element.style.display, "none");
 
     // Returning to a repository clears the no-repo state and restores the tile.
-    lumine.repositories.getActiveRepository.and.returnValue(repoA.repository);
-    lumine.repositories.getActiveRepositoryContext.and.returnValue({
+    const mockResult = repoA.repository;
+    lumine.repositories.getActiveRepository.mock.mockImplementation(() => mockResult);
+    const mockResult2 = {
       repository: repoA.repository,
       workingDirectory: repoA.workingDirectory,
       pinned: false,
-    });
+    };
+    lumine.repositories.getActiveRepositoryContext.mock.mockImplementation(() => mockResult2);
     repositoryView.update();
     branchView.update();
-    expect(repositoryView.element.classList.contains("no-repository")).toBe(false);
-    expect(repositoryView.nameLabel.textContent).toBe(path.basename(repoA.workingDirectory));
-    expect(branchView.element.style.display).toBe("");
-    expect(branchView.branchLabel.textContent).toBe("main");
+    assert.equal(repositoryView.element.classList.contains("no-repository"), false);
+    assert.equal(repositoryView.nameLabel.textContent, path.basename(repoA.workingDirectory));
+    assert.equal(branchView.element.style.display, "");
+    assert.equal(branchView.branchLabel.textContent, "main");
   });
 
-  it("cycles repositories with the mouse wheel and toggles the pin with middle click", () => {
+  it("cycles repositories with the mouse wheel and toggles the pin with middle click", (t) => {
     const repositoryView = mainModule.repositoryStatusView;
     const repositories = [repoA.repository, repoB.repository];
-    spyOn(lumine.repositories, "getRepositories").and.returnValue(repositories);
+    const getRepositoriesResult = repositories;
+    t.mock.method(lumine.repositories, "getRepositories", () => getRepositoriesResult);
 
     const wheel = (deltaY) =>
       repositoryView.element.dispatchEvent(new WheelEvent("wheel", { deltaY, cancelable: true }));
 
     wheel(120);
     const second = lumine.repositories.getActiveRepository();
-    expect(repositories).toContain(second);
-    expect(second).not.toBe(repoA.repository);
+    assert.ok(repositories.includes(second));
+    assert.notEqual(second, repoA.repository);
 
     wheel(120);
-    expect(lumine.repositories.getActiveRepository()).toBe(repoA.repository);
+    assert.equal(lumine.repositories.getActiveRepository(), repoA.repository);
 
     wheel(-120);
-    expect(lumine.repositories.getActiveRepository()).toBe(second);
+    assert.equal(lumine.repositories.getActiveRepository(), second);
 
     // Small trackpad deltas accumulate instead of switching per event.
     wheel(20);
-    expect(lumine.repositories.getActiveRepository()).toBe(second);
+    assert.equal(lumine.repositories.getActiveRepository(), second);
 
     const middleClick = () =>
       repositoryView.element.dispatchEvent(
         new MouseEvent("auxclick", { button: 1, cancelable: true }),
       );
-    expect(lumine.repositories.isActiveRepositoryPinned()).toBe(false);
+    assert.equal(lumine.repositories.isActiveRepositoryPinned(), false);
     middleClick();
-    expect(lumine.repositories.isActiveRepositoryPinned()).toBe(true);
-    expect(lumine.repositories.getActiveRepository()).toBe(second);
+    assert.equal(lumine.repositories.isActiveRepositoryPinned(), true);
+    assert.equal(lumine.repositories.getActiveRepository(), second);
     middleClick();
-    expect(lumine.repositories.isActiveRepositoryPinned()).toBe(false);
+    assert.equal(lumine.repositories.isActiveRepositoryPinned(), false);
   });
 
-  it("switches the active repository through the repository picker", async () => {
+  it("switches the active repository through the repository picker", async (t) => {
     const coldA = !repoA.repository.getStatusSnapshot().initialized;
     const coldB = !repoB.repository.getStatusSnapshot().initialized;
-    const ensureStatusA = spyOn(repoA.repository, "ensureStatusSnapshot").and.callThrough();
-    const ensureStatusB = spyOn(repoB.repository, "ensureStatusSnapshot").and.callThrough();
-    const ensureRefsA = spyOn(repoA.repository, "ensureRefsSnapshot").and.callThrough();
-    const ensureRefsB = spyOn(repoB.repository, "ensureRefsSnapshot").and.callThrough();
-    const refreshRefsA = spyOn(repoA.repository, "refreshRefsSnapshot").and.callThrough();
-    const refreshRefsB = spyOn(repoB.repository, "refreshRefsSnapshot").and.callThrough();
+    const ensureStatusA = t.mock.method(repoA.repository, "ensureStatusSnapshot");
+    const ensureStatusB = t.mock.method(repoB.repository, "ensureStatusSnapshot");
+    const ensureRefsA = t.mock.method(repoA.repository, "ensureRefsSnapshot");
+    const ensureRefsB = t.mock.method(repoB.repository, "ensureRefsSnapshot");
+    const refreshRefsA = t.mock.method(repoA.repository, "refreshRefsSnapshot");
+    const refreshRefsB = t.mock.method(repoB.repository, "refreshRefsSnapshot");
     await mainModule.getRepositoryListView().toggle();
     const { selectListHost, selectList } = mainModule.repositoryListView;
-    expect(selectListHost.isVisible()).toBe(true);
+    assert.equal(selectListHost.isVisible(), true);
 
     const items = selectList.getItems();
-    expect(items[0].auto).toBe(true);
-    expect(items[0].repoName).toBe("Auto");
-    expect(items[1].repository).toBe(repoA.repository);
-    expect(items.some((item) => item.update)).toBe(false);
+    assert.equal(items[0].auto, true);
+    assert.equal(items[0].repoName, "Auto");
+    assert.equal(items[1].repository, repoA.repository);
+    assert.equal(
+      items.some((item) => item.update),
+      false,
+    );
     const updateRepositories = selectList
       .getAvailableActions()
       .find((action) => action.command === "git-center:update-repositories");
-    expect(updateRepositories).toEqual(
-      jasmine.objectContaining({
-        name: "Update Repositories",
-        context: "dialog",
-        group: "List",
-      }),
-    );
-    expect(ensureStatusA).toHaveBeenCalledTimes(Number(coldA));
-    expect(ensureStatusB).toHaveBeenCalledTimes(Number(coldB));
-    expect(ensureRefsA).not.toHaveBeenCalled();
-    expect(ensureRefsB).not.toHaveBeenCalled();
-    expect(refreshRefsA).not.toHaveBeenCalled();
-    expect(refreshRefsB).not.toHaveBeenCalled();
+    assert.partialDeepStrictEqual(updateRepositories, {
+      name: "Update Repositories",
+      context: "dialog",
+      group: "List",
+    });
+    assert.equal(ensureStatusA.mock.callCount(), Number(coldA));
+    assert.equal(ensureStatusB.mock.callCount(), Number(coldB));
+    assert.equal(ensureRefsA.mock.callCount(), 0);
+    assert.equal(ensureRefsB.mock.callCount(), 0);
+    assert.equal(refreshRefsA.mock.callCount(), 0);
+    assert.equal(refreshRefsB.mock.callCount(), 0);
     const autoElement = Array.from(selectList.getElement().querySelectorAll(".list-group li")).find(
       (element) => element.textContent.includes("Auto"),
     );
-    expect(autoElement.querySelector(".secondary-line").textContent).toBe(
+    assert.equal(
+      autoElement.querySelector(".secondary-line").textContent,
       "The active repository is updated based on the active editor.",
     );
-    expect(items.slice(2).every((item) => item.current)).toBe(true);
+    assert.equal(
+      items.slice(2).every((item) => item.current),
+      true,
+    );
 
     const separators = Array.from(
       selectList.getElement().querySelectorAll(".list-group > .select-list-separator"),
     );
-    expect(separators.length).toBe(1);
-    expect(separators[0].nextElementSibling.querySelector(".primary-text").textContent).toBe(
+    assert.equal(separators.length, 1);
+    assert.equal(
+      separators[0].nextElementSibling.querySelector(".primary-text").textContent,
       path.basename(repoB.workingDirectory),
     );
 
     const target = items.find((item) => item.repository === repoB.repository);
-    expect(target).toBeTruthy();
+    assert.ok(target);
     await selectList.selectItemById(target.id);
     await selectList.confirmSelection();
 
-    expect(lumine.repositories.getActiveRepository()).toBe(repoB.repository);
-    expect(lumine.repositories.isActiveRepositoryPinned()).toBe(false);
-    expect(selectListHost.isVisible()).toBe(false);
+    assert.equal(lumine.repositories.getActiveRepository(), repoB.repository);
+    assert.equal(lumine.repositories.isActiveRepositoryPinned(), false);
+    assert.equal(selectListHost.isVisible(), false);
 
     await mainModule.getRepositoryListView().toggle();
     await selectList.selectItemById("action:auto");
     await selectList.confirmSelection();
-    expect(lumine.repositories.isActiveRepositoryPinned()).toBe(false);
+    assert.equal(lumine.repositories.isActiveRepositoryPinned(), false);
   });
 
   it("optionally locks a repository selected through the picker", async () => {
@@ -589,16 +635,19 @@ describe("git-center", () => {
     await selectList.selectItemById(target.id);
     await selectList.confirmSelection();
 
-    expect(lumine.repositories.getActiveRepository()).toBe(repoB.repository);
-    expect(lumine.repositories.isActiveRepositoryPinned()).toBe(true);
-    expect(selectListHost.isVisible()).toBe(false);
+    assert.equal(lumine.repositories.getActiveRepository(), repoB.repository);
+    assert.equal(lumine.repositories.isActiveRepositoryPinned(), true);
+    assert.equal(selectListHost.isVisible(), false);
   });
 
-  it("shows a loading status while the update item scans repositories", async () => {
+  it("shows a loading status while the update item scans repositories", async (t) => {
     let finishScan;
-    spyOn(lumine.repositories, "setProjectRoots");
-    const scan = spyOn(lumine.repositories, "scanProjectRoots").and.returnValue(
-      new Promise((resolve) => (finishScan = resolve)),
+    t.mock.method(lumine.repositories, "setProjectRoots", () => {});
+    const scanProjectRootsResult = new Promise((resolve) => (finishScan = resolve));
+    const scan = t.mock.method(
+      lumine.repositories,
+      "scanProjectRoots",
+      () => scanProjectRootsResult,
     );
     const rescanFinished = new Promise((resolve) => {
       const subscription = lumine.repositories.onDidFinishRescan((event) => {
@@ -609,68 +658,71 @@ describe("git-center", () => {
     const repositoryListView = mainModule.getRepositoryListView();
     await repositoryListView.toggle();
     const selectList = repositoryListView.selectList;
-    spyOn(selectList, "getScrollTop").and.returnValue(41);
+    t.mock.method(selectList, "getScrollTop", () => 41);
 
-    expect(selectList.getItems().some((item) => item.update)).toBe(false);
+    assert.equal(
+      selectList.getItems().some((item) => item.update),
+      false,
+    );
     const updateAction = selectList.runAction("git-center:update-repositories");
-    await conditionPromise(() => scan.calls.any());
-    expect(scan).toHaveBeenCalled();
-    expect(repositoryListView.selectListHost.isVisible()).toBe(true);
+    await conditionPromise(() => scan.mock.callCount() > 0);
+    assert.ok(scan.mock.callCount() > 0);
+    assert.equal(repositoryListView.selectListHost.isVisible(), true);
     await selectList.update({});
-    expect(selectList.getLoadingState().message).toBe("Loading repositories…");
-    expect(selectList.getItems()).toEqual([]);
-    expect(selectList.getElement().querySelectorAll(".list-group li").length).toBe(0);
-    expect(repositoryListView.rescanScrollTop).toBe(41);
+    assert.equal(selectList.getLoadingState().message, "Loading repositories…");
+    assert.deepEqual(selectList.getItems(), []);
+    assert.ok(selectList.getElement().querySelectorAll(".list-group li").length === 0);
+    assert.equal(repositoryListView.rescanScrollTop, 41);
 
     finishScan([]);
     await rescanFinished;
     await updateAction;
     await repositoryListView.requestRefresh();
     await Promise.resolve();
-    expect(selectList.getLoadingState()).toBeNull();
-    expect(selectList.getItems().length).toBeGreaterThan(0);
-    expect(repositoryListView.rescanScrollTop).toBeNull();
+    assert.equal(selectList.getLoadingState(), null);
+    assert.ok(selectList.getItems().length > 0);
+    assert.equal(repositoryListView.rescanScrollTop, null);
   });
 
-  it("refreshes an open repository picker without moving its scroll position", async () => {
+  it("refreshes an open repository picker without moving its scroll position", async (t) => {
     const repositoryListView = mainModule.getRepositoryListView();
     await repositoryListView.toggle();
     const selectList = repositoryListView.selectList;
-    spyOn(selectList, "getScrollTop").and.returnValue(37);
-    const setScrollTop = spyOn(selectList, "setScrollTop");
-    spyOn(repositoryListView, "requestRefresh").and.callThrough();
+    t.mock.method(selectList, "getScrollTop", () => 37);
+    const setScrollTop = t.mock.method(selectList, "setScrollTop", () => {});
+    t.mock.method(repositoryListView, "requestRefresh");
 
     fs.writeFileSync(path.join(repoA.workingDirectory, "new.txt"), "new\n");
     await repoA.repository.refreshStatusSnapshot();
-    expect(repositoryListView.requestRefresh).toHaveBeenCalled();
-    await repositoryListView.requestRefresh.calls.mostRecent().returnValue;
+    assert.ok(repositoryListView.requestRefresh.mock.callCount() > 0);
+    await repositoryListView.requestRefresh.mock.calls.at(-1).result;
 
     const item = selectList.getItems().find((entry) => entry.repository === repoA.repository);
-    expect(item.status.added).toBe(1);
-    expect(setScrollTop).toHaveBeenCalledWith(37);
+    assert.equal(item.status.added, 1);
+    assert.ok(setScrollTop.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [37])));
 
     repositoryListView.hide();
-    repositoryListView.requestRefresh.calls.reset();
+    repositoryListView.requestRefresh.mock.resetCalls();
     fs.writeFileSync(path.join(repoA.workingDirectory, "another.txt"), "another\n");
     await repoA.repository.refreshStatusSnapshot();
-    expect(repositoryListView.requestRefresh).not.toHaveBeenCalled();
+    assert.equal(repositoryListView.requestRefresh.mock.callCount(), 0);
   });
 
-  it("coalesces a burst of repository-list refresh requests", async () => {
+  it("coalesces a burst of repository-list refresh requests", async (t) => {
     const repositoryListView = mainModule.getRepositoryListView();
     await repositoryListView.toggle();
-    spyOn(repositoryListView, "requestRefresh").and.callThrough();
+    t.mock.method(repositoryListView, "requestRefresh");
 
     repositoryListView.scheduleRefresh();
     repositoryListView.scheduleRefresh();
     repositoryListView.scheduleRefresh();
-    await conditionPromise(() => repositoryListView.requestRefresh.calls.any());
-    await repositoryListView.requestRefresh.calls.mostRecent().returnValue;
+    await conditionPromise(() => repositoryListView.requestRefresh.mock.callCount() > 0);
+    await repositoryListView.requestRefresh.mock.calls.at(-1).result;
 
-    expect(repositoryListView.requestRefresh).toHaveBeenCalledTimes(1);
+    assert.equal(repositoryListView.requestRefresh.mock.callCount(), 1);
   });
 
-  it("publishes names before cold reads and incrementally hydrates bounded batches", async () => {
+  it("publishes names before cold reads and incrementally hydrates bounded batches", async (t) => {
     const pending = [];
     const repositories = Array.from({ length: 8 }, (_, index) => {
       let status = { initialized: false };
@@ -691,32 +743,37 @@ describe("git-center", () => {
         },
       };
     });
-    spyOn(lumine.repositories, "getRepositories").and.returnValue(repositories);
+    const getRepositoriesResult2 = repositories;
+    t.mock.method(lumine.repositories, "getRepositories", () => getRepositoriesResult2);
     const view = mainModule.getRepositoryListView();
-    const reload = spyOn(view.selectList, "reload").and.callThrough();
+    const reload = t.mock.method(view.selectList, "reload");
     await view.toggle();
     try {
       const cold = view.selectList.getItems().filter(({ repository }) => repository);
-      expect(cold.map(({ repoName }) => repoName)).toEqual(
+      assert.deepEqual(
+        cold.map(({ repoName }) => repoName),
         Array.from({ length: 8 }, (_, index) => "cold-repo-" + index),
       );
-      expect(cold.every(({ branch }) => branch === null)).toBeTrue();
-      expect(pending.length).toBe(3);
+      assert.equal(
+        cold.every(({ branch }) => branch === null),
+        true,
+      );
+      assert.equal(pending.length, 3);
 
       pending[0]();
       await conditionPromise(() => view.selectList.getItems()[1].branch === "main");
-      expect(pending.length).toBe(4);
-      expect(view.selectList.getItems()[2]).toBe(cold[1]);
-      expect(reload).not.toHaveBeenCalled();
+      assert.equal(pending.length, 4);
+      assert.equal(view.selectList.getItems()[2], cold[1]);
+      assert.equal(reload.mock.callCount(), 0);
     } finally {
       view.hide();
       for (const resolve of pending) resolve();
     }
     await Promise.resolve();
-    expect(pending.length).toBe(4);
+    assert.equal(pending.length, 4);
   });
 
-  it("finishes a cold status load after the repository picker closes", async () => {
+  it("finishes a cold status load after the repository picker closes", async (t) => {
     const initial = { initialized: false, files: [] };
     const loaded = {
       ...statusSnapshot([]),
@@ -730,9 +787,9 @@ describe("git-center", () => {
     const fakeRepository = {
       getWorkingDirectory: () => path.join(os.tmpdir(), "cold-repository"),
       getStatusSnapshot: () => current,
-      getRefsSnapshot: jasmine.createSpy("getRefsSnapshot"),
+      getRefsSnapshot: t.mock.fn(),
       getShortHead: () => (current.initialized ? current.head.name : ""),
-      ensureStatusSnapshot: jasmine.createSpy("ensureStatusSnapshot").and.callFake(() => {
+      ensureStatusSnapshot: t.mock.fn(() => {
         if (current.initialized) return Promise.resolve(current);
         coldLoads++;
         return new Promise((resolve) => {
@@ -743,7 +800,7 @@ describe("git-center", () => {
           };
         });
       }),
-      ensureRefsSnapshot: jasmine.createSpy("ensureRefsSnapshot"),
+      ensureRefsSnapshot: t.mock.fn(),
       onDidChangeStatusSnapshot(callback) {
         statusListeners.add(callback);
         return { dispose: () => statusListeners.delete(callback) };
@@ -752,29 +809,30 @@ describe("git-center", () => {
         return { dispose() {} };
       },
     };
-    spyOn(lumine.repositories, "getRepositories").and.returnValue([fakeRepository]);
+    const getRepositoriesResult3 = [fakeRepository];
+    t.mock.method(lumine.repositories, "getRepositories", () => getRepositoriesResult3);
 
     const repositoryListView = mainModule.getRepositoryListView();
     const opening = repositoryListView.toggle();
     await conditionPromise(() => typeof resolveColdLoad === "function");
-    expect(repositoryListView.selectListHost.isVisible()).toBe(true);
+    assert.equal(repositoryListView.selectListHost.isVisible(), true);
 
     repositoryListView.hide();
     resolveColdLoad();
     await opening;
 
-    expect(repositoryListView.selectListHost.isVisible()).toBe(false);
-    expect(current).toBe(loaded);
-    expect(coldLoads).toBe(1);
-    expect(fakeRepository.ensureRefsSnapshot).not.toHaveBeenCalled();
-    expect(fakeRepository.getRefsSnapshot).not.toHaveBeenCalled();
+    assert.equal(repositoryListView.selectListHost.isVisible(), false);
+    assert.equal(current, loaded);
+    assert.equal(coldLoads, 1);
+    assert.equal(fakeRepository.ensureRefsSnapshot.mock.callCount(), 0);
+    assert.equal(fakeRepository.getRefsSnapshot.mock.callCount(), 0);
 
     await repositoryListView.toggle();
     const item = repositoryListView.selectList
       .getItems()
       .find((entry) => entry.repository === fakeRepository);
-    expect(item.branch).toBe("main");
-    expect(coldLoads).toBe(1);
+    assert.equal(item.branch, "main");
+    assert.equal(coldLoads, 1);
   });
 
   it("checks out a branch through the branch picker", async () => {
@@ -784,19 +842,19 @@ describe("git-center", () => {
 
     await mainModule.getBranchListView().toggle();
     const selectList = mainModule.branchListView.selectList;
-    expect(mainModule.branchListView.selectListHost.isVisible()).toBe(true);
+    assert.equal(mainModule.branchListView.selectListHost.isVisible(), true);
 
     const items = selectList.getItems();
-    expect(items.slice(0, 3).map((item) => item.branch)).toEqual([
-      "Create new branch...",
-      "Create new branch from...",
-      "Checkout detached...",
-    ]);
-    expect(
+    assert.deepEqual(
+      items.slice(0, 3).map((item) => item.branch),
+      ["Create new branch...", "Create new branch from...", "Checkout detached..."],
+    );
+    assert.equal(
       items.filter((item) => !item.action).every((item) => item.repository === repoA.repository),
-    ).toBe(true);
+      true,
+    );
     const target = items.find((item) => item.branch === "feature");
-    expect(target).toBeTruthy();
+    assert.ok(target);
     const didChangeRefs = new Promise((resolve) => {
       const subscription = repoA.repository.onDidChangeRefsSnapshot(() => {
         subscription.dispose();
@@ -806,71 +864,80 @@ describe("git-center", () => {
     await selectList.selectItemById(target.id);
     await selectList.confirmSelection();
     await didChangeRefs;
-    expect(repoA.repository.getRefsSnapshot().head.name).toBe("feature");
+    assert.equal(repoA.repository.getRefsSnapshot().head.name, "feature");
   });
 
-  it("loads refs only for the active repository in the branch picker", async () => {
-    const ensureRefsA = spyOn(repoA.repository, "refreshRefsSnapshot").and.callThrough();
-    const ensureRefsB = spyOn(repoB.repository, "refreshRefsSnapshot").and.callThrough();
+  it("loads refs only for the active repository in the branch picker", async (t) => {
+    const ensureRefsA = t.mock.method(repoA.repository, "refreshRefsSnapshot");
+    const ensureRefsB = t.mock.method(repoB.repository, "refreshRefsSnapshot");
 
     await mainModule.getBranchListView().toggle();
 
-    expect(ensureRefsA).toHaveBeenCalled();
-    expect(ensureRefsB).not.toHaveBeenCalled();
+    assert.ok(ensureRefsA.mock.callCount() > 0);
+    assert.equal(ensureRefsB.mock.callCount(), 0);
   });
 
-  it("refreshes idle refs once when the branch picker opens and again after reopening", async () => {
+  it("refreshes idle refs once when the branch picker opens and again after reopening", async (t) => {
     await repoA.repository.refreshRefsSnapshot();
     const view = mainModule.getBranchListView();
-    const refresh = spyOn(repoA.repository, "refreshRefsSnapshot").and.callThrough();
-    expect(refresh).not.toHaveBeenCalled();
+    const refresh = t.mock.method(repoA.repository, "refreshRefsSnapshot");
+    assert.equal(refresh.mock.callCount(), 0);
     await externalGit(["branch", "created-while-closed"], repoA.workingDirectory);
-    expect(
+    assert.equal(
       repoA.repository
         .getRefsSnapshot()
         .branches.some((branch) => branch.name === "created-while-closed"),
-    ).toBe(false);
+      false,
+    );
     await view.toggle();
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(view.selectList.getItems().some((item) => item.branch === "created-while-closed")).toBe(
+    assert.equal(refresh.mock.callCount(), 1);
+    assert.equal(
+      view.selectList.getItems().some((item) => item.branch === "created-while-closed"),
       true,
     );
     await view.toggle();
-    expect(repoA.repository.refsSnapshotSubscriberCount).toBe(0);
-    refresh.calls.reset();
+    assert.ok(repoA.repository.refsSnapshotSubscriberCount === 0);
+    refresh.mock.resetCalls();
     await externalGit(["branch", "created-after-close"], repoA.workingDirectory);
-    expect(refresh).not.toHaveBeenCalled();
+    assert.equal(refresh.mock.callCount(), 0);
     await view.toggle();
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(view.selectList.getItems().some((item) => item.branch === "created-after-close")).toBe(
+    assert.equal(refresh.mock.callCount(), 1);
+    assert.equal(
+      view.selectList.getItems().some((item) => item.branch === "created-after-close"),
       true,
     );
   });
 
-  it("refreshes the worktree picker after external changes while it was closed", async () => {
+  it("refreshes the worktree picker after external changes while it was closed", async (t) => {
     await repoA.repository.refreshRefsSnapshot();
     const view = mainModule.getWorktreeListView();
-    const refresh = spyOn(repoA.repository, "refreshRefsSnapshot").and.callThrough();
+    const refresh = t.mock.method(repoA.repository, "refreshRefsSnapshot");
     const worktree = path.join(makeWorkdir("git-center-external-worktree-"), "linked");
     await externalGit(
       ["worktree", "add", "-b", "external-worktree", worktree],
       repoA.workingDirectory,
     );
-    expect(refresh).not.toHaveBeenCalled();
+    assert.equal(refresh.mock.callCount(), 0);
     await view.toggle();
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(view.selectList.getItems().some((item) => item.path === worktree)).toBe(true);
+    assert.equal(refresh.mock.callCount(), 1);
+    assert.equal(
+      view.selectList.getItems().some((item) => item.path === worktree),
+      true,
+    );
     await view.toggle();
-    expect(repoA.repository.refsSnapshotSubscriberCount).toBe(0);
-    refresh.calls.reset();
+    assert.ok(repoA.repository.refsSnapshotSubscriberCount === 0);
+    refresh.mock.resetCalls();
     await externalGit(["worktree", "remove", worktree], repoA.workingDirectory);
-    expect(refresh).not.toHaveBeenCalled();
+    assert.equal(refresh.mock.callCount(), 0);
     await view.toggle();
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(view.selectList.getItems().some((item) => item.path === worktree)).toBe(false);
+    assert.equal(refresh.mock.callCount(), 1);
+    assert.equal(
+      view.selectList.getItems().some((item) => item.path === worktree),
+      false,
+    );
   });
 
-  it("lists local branches, remote branches, and tags with last-commit details", async () => {
+  it("lists local branches, remote branches, and tags with last-commit details", async (t) => {
     const operations = repoA.repository.getOperations();
     const remoteDir = makeWorkdir("git-center-checkout-remote-");
     await lumine.repositories.executeGit(
@@ -895,27 +962,31 @@ describe("git-center", () => {
     const selectList = branchListView.selectList;
     const refs = selectList.getItems().filter((item) => !item.action);
 
-    expect(refs.map((item) => item.kind)).toEqual(["local", "remote", "remote", "tag"]);
-    expect(refs.map((item) => item.branch)).toEqual([
-      "main",
-      "origin/main",
-      "origin/remote-only",
-      "v1.0.0",
-    ]);
-    expect(refs.every((item) => item.lastCommit?.subject === "Initial commit")).toBe(true);
+    assert.deepEqual(
+      refs.map((item) => item.kind),
+      ["local", "remote", "remote", "tag"],
+    );
+    assert.deepEqual(
+      refs.map((item) => item.branch),
+      ["main", "origin/main", "origin/remote-only", "v1.0.0"],
+    );
+    assert.equal(
+      refs.every((item) => item.lastCommit?.subject === "Initial commit"),
+      true,
+    );
 
     const separators = Array.from(
       selectList.getElement().querySelectorAll(".list-group > .select-list-separator"),
     );
-    expect(separators.length).toBe(3);
+    assert.equal(separators.length, 3);
     const firstRowsAfterSeparators = separators.map((separator) =>
       separator.nextElementSibling.querySelector(".primary-text").textContent.trim(),
     );
-    expect(firstRowsAfterSeparators[0]).toMatch(/^main /);
-    expect(firstRowsAfterSeparators[1]).toMatch(/^origin\/main /);
-    expect(firstRowsAfterSeparators[2]).toMatch(/^v1\.0\.0 /);
+    assert.match(firstRowsAfterSeparators[0], /^main /);
+    assert.match(firstRowsAfterSeparators[1], /^origin\/main /);
+    assert.match(firstRowsAfterSeparators[2], /^v1\.0\.0 /);
     // The rules are the whole of the grouping: no kind carries a label.
-    expect(selectList.getElement().querySelector(".git-center-ref-group")).toBeNull();
+    assert.equal(selectList.getElement().querySelector(".git-center-ref-group"), null);
 
     const mainRow = Array.from(selectList.getElement().querySelectorAll(".list-group li")).find(
       (element) =>
@@ -924,47 +995,66 @@ describe("git-center", () => {
           ?.textContent.startsWith("main "),
     );
     const shortHead = repoA.repository.getRefsSnapshot().head.oid.slice(0, 7);
-    expect(mainRow.querySelector(".git-center-ref-time").textContent.trim()).toMatch(
+    assert.match(
+      mainRow.querySelector(".git-center-ref-time").textContent.trim(),
       /^(?:now|in \d+ \w+|\d+ \w+ ago)$/,
     );
-    expect(mainRow.querySelector(".secondary-line").textContent).toBe(
+    assert.equal(
+      mainRow.querySelector(".secondary-line").textContent,
       `Git Center Specs • ${shortHead} • Initial commit`,
     );
 
-    spyOn(operations, "checkout").and.returnValue(Promise.resolve());
+    const checkoutResult = Promise.resolve();
+    t.mock.method(operations, "checkout", () => checkoutResult);
     branchListView.confirmCheckoutItem(refs.find((item) => item.branch === "origin/main"));
-    expect(operations.checkout).not.toHaveBeenCalled();
+    assert.equal(operations.checkout.mock.callCount(), 0);
 
     await selectList.selectItemById("remote:origin/remote-only");
     await selectList.confirmSelection();
-    expect(operations.checkout).toHaveBeenCalledWith("remote-only", {
-      createNew: true,
-      track: true,
-      startPoint: "origin/remote-only",
-    });
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        operations.checkout.mock.calls,
+        [
+          "remote-only",
+          {
+            createNew: true,
+            track: true,
+            startPoint: "origin/remote-only",
+          },
+        ],
+      ),
+    );
 
     branchListView.confirmCheckoutItem(refs.find((item) => item.kind === "tag"));
-    expect(operations.checkout).toHaveBeenCalledWith("refs/tags/v1.0.0", { detach: true });
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        operations.checkout.mock.calls,
+        ["refs/tags/v1.0.0", { detach: true }],
+      ),
+    );
   });
 
-  it("refreshes an open branch picker without moving its scroll position", async () => {
+  it("refreshes an open branch picker without moving its scroll position", async (t) => {
     const branchListView = mainModule.getBranchListView();
     await branchListView.toggle();
     const selectList = branchListView.selectList;
-    spyOn(selectList, "getScrollTop").and.returnValue(53);
-    const setScrollTop = spyOn(selectList, "setScrollTop");
-    spyOn(branchListView, "requestBranchRefresh").and.callThrough();
+    t.mock.method(selectList, "getScrollTop", () => 53);
+    const setScrollTop = t.mock.method(selectList, "setScrollTop", () => {});
+    t.mock.method(branchListView, "requestBranchRefresh");
 
     await lumine.repositories.executeGit(["branch", "feature"], repoA.workingDirectory);
     await repoA.repository.refreshRefsSnapshot();
-    expect(branchListView.requestBranchRefresh).toHaveBeenCalled();
-    await branchListView.requestBranchRefresh.calls.mostRecent().returnValue;
+    assert.ok(branchListView.requestBranchRefresh.mock.callCount() > 0);
+    await branchListView.requestBranchRefresh.mock.calls.at(-1).result;
 
-    expect(selectList.getItems().some((item) => item.branch === "feature")).toBe(true);
-    expect(setScrollTop).toHaveBeenCalledWith(53);
+    assert.equal(
+      selectList.getItems().some((item) => item.branch === "feature"),
+      true,
+    );
+    assert.ok(setScrollTop.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [53])));
   });
 
-  it("awaits one kept-open checkout and refreshes the current branch before another choice", async () => {
+  it("awaits one kept-open checkout and refreshes the current branch before another choice", async (t) => {
     const operations = repoA.repository.getOperations();
     await operations.checkout("feature", { createNew: true });
     await operations.checkout("main");
@@ -977,30 +1067,30 @@ describe("git-center", () => {
     let release;
     const gate = new Promise((resolve) => (release = resolve));
     const original = operations.checkout.bind(operations);
-    const checkout = spyOn(operations, "checkout").and.callFake(async (...args) => {
+    const checkout = t.mock.method(operations, "checkout", async (...args) => {
       await gate;
       return original(...args);
     });
     const first = list.confirmSelection();
     const second = list.confirmSelection();
-    await conditionPromise(() => checkout.calls.count() === 1);
-    expect(list.isActionPending()).toBe(true);
+    await conditionPromise(() => checkout.mock.callCount() === 1);
+    assert.equal(list.isActionPending(), true);
     release();
     await Promise.all([first, second]);
     await conditionPromise(
       () =>
         !list.isFiltering() && list.getItems().find((item) => item.branch === "feature")?.current,
     );
-    expect(checkout).toHaveBeenCalledTimes(1);
-    expect(list.getQuery()).toBe("feature");
-    expect(list.getSelectedItem().id).toBe("branch:feature");
-    expect(view.selectListHost.isVisible()).toBe(true);
+    assert.equal(checkout.mock.callCount(), 1);
+    assert.equal(list.getQuery(), "feature");
+    assert.equal(list.getSelectedItem().id, "branch:feature");
+    assert.equal(view.selectListHost.isVisible(), true);
 
     await list.setQuery("");
     await list.selectItemById("branch:main");
     await list.confirmSelection();
-    expect((await repoA.repository.ensureRefsSnapshot()).head.name).toBe("main");
-    expect(view.selectListHost.isVisible()).toBe(true);
+    assert.equal((await repoA.repository.ensureRefsSnapshot()).head.name, "main");
+    assert.equal(view.selectListHost.isVisible(), true);
   });
 
   it("shows working-tree counts on the repository tile and in the picker", async () => {
@@ -1018,11 +1108,11 @@ describe("git-center", () => {
 
     const repositoryView = mainModule.repositoryStatusView;
     repositoryView.update();
-    expect(chipTexts(repositoryView.statusLabel)).toEqual(["+1", "~1", "-1"]);
-    expect(chipClass(repositoryView.statusLabel, "+1")).toBe("git-center-count status-added");
-    expect(chipClass(repositoryView.statusLabel, "-1")).toBe("git-center-count status-removed");
+    assert.deepEqual(chipTexts(repositoryView.statusLabel), ["+1", "~1", "-1"]);
+    assert.equal(chipClass(repositoryView.statusLabel, "+1"), "git-center-count status-added");
+    assert.equal(chipClass(repositoryView.statusLabel, "-1"), "git-center-count status-removed");
     const countStyle = getComputedStyle(repositoryView.statusLabel.firstElementChild);
-    expect(countStyle.fontSize).toBe(getComputedStyle(repositoryView.nameLabel).fontSize);
+    assert.equal(countStyle.fontSize, getComputedStyle(repositoryView.nameLabel).fontSize);
 
     await mainModule.getRepositoryListView().toggle();
     const selectList = mainModule.repositoryListView.selectList;
@@ -1030,7 +1120,7 @@ describe("git-center", () => {
       (element) => element.textContent.includes(path.basename(repoA.workingDirectory)),
     );
     const trailing = row.querySelector(".trailing-block");
-    expect(chipTexts(trailing)).toEqual(["+1", "~1", "-1", "main"]);
+    assert.deepEqual(chipTexts(trailing), ["+1", "~1", "-1", "main"]);
   });
 
   it("takes its chip colors from core rather than defining its own", async () => {
@@ -1042,10 +1132,10 @@ describe("git-center", () => {
     fs.writeFileSync(path.join(repoA.workingDirectory, "untracked.txt"), "new\n");
     await repoA.repository.refreshStatusSnapshot();
 
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     await mainModule.getRepositoryListView().toggle();
     const selectList = mainModule.repositoryListView.selectList;
-    jasmine.attachToDOM(selectList.getElement());
+    globalThis.attachToDOM(selectList.getElement());
 
     const row = Array.from(selectList.getElement().querySelectorAll(".list-group li")).find(
       (element) => element.textContent.includes(path.basename(repoA.workingDirectory)),
@@ -1054,28 +1144,26 @@ describe("git-center", () => {
     const line = row.querySelector(".primary-line").getBoundingClientRect();
     const label = row.querySelector(".primary-text").getBoundingClientRect();
     const trailing = row.querySelector(".trailing-block").getBoundingClientRect();
-    expect(label.right).toBeLessThanOrEqual(trailing.left);
-    expect(trailing.right).toBeLessThanOrEqual(line.right);
+    assert.ok(label.right <= trailing.left);
+    assert.ok(trailing.right <= line.right);
     for (const chip of row.querySelector(".trailing-block").children) {
       const rect = chip.getBoundingClientRect();
-      expect(rect.top).toBeGreaterThanOrEqual(line.top);
-      expect(rect.bottom).toBeLessThanOrEqual(line.bottom);
-      expect(
-        Math.abs(rect.top + rect.height / 2 - (line.top + line.height / 2)),
-      ).toBeLessThanOrEqual(1);
+      assert.ok(rect.top >= line.top);
+      assert.ok(rect.bottom <= line.bottom);
+      assert.ok(Math.abs(rect.top + rect.height / 2 - (line.top + line.height / 2)) <= 1);
     }
 
     const colorOf = (selector) => getComputedStyle(row.querySelector(selector)).color;
     const plain = colorOf(".primary-text");
-    expect(colorOf(".status-added")).not.toBe(plain);
-    expect(colorOf(".status-modified")).not.toBe(plain);
-    expect(colorOf(".status-added")).not.toBe(colorOf(".status-modified"));
+    assert.notEqual(colorOf(".status-added"), plain);
+    assert.notEqual(colorOf(".status-modified"), plain);
+    assert.notEqual(colorOf(".status-added"), colorOf(".status-modified"));
 
     // `git:colorize-toggle` flips this class on the body; core's zero-specificity
     // guard has to take the chips down with everything else.
     document.body.classList.add("git-colorize-disabled");
     try {
-      expect(colorOf(".status-added")).toBe(plain);
+      assert.equal(colorOf(".status-added"), plain);
     } finally {
       document.body.classList.remove("git-colorize-disabled");
     }
@@ -1099,26 +1187,27 @@ describe("git-center", () => {
     await repoA.repository.refreshRefsSnapshot();
 
     const snapshot = repoA.repository.getStatusSnapshot();
-    expect(snapshot.upstream.name).toBe("origin/main");
-    expect(snapshot.upstream.ahead).toBe(1);
-    expect(snapshot.upstream.behind).toBe(0);
+    assert.equal(snapshot.upstream.name, "origin/main");
+    assert.equal(snapshot.upstream.ahead, 1);
+    assert.ok(snapshot.upstream.behind === 0);
 
     const branchView = mainModule.branchStatusView;
     branchView.update();
-    expect(chipTexts(branchView.divergenceLabel)).toEqual(["↑1"]);
+    assert.deepEqual(chipTexts(branchView.divergenceLabel), ["↑1"]);
     const direction = branchView.divergenceLabel.querySelector(".git-center-direction");
-    expect(direction.textContent).toBe("↑");
-    jasmine.attachToDOM(branchView.element);
-    expect(parseFloat(getComputedStyle(direction).fontSize)).toBeGreaterThan(
-      parseFloat(getComputedStyle(branchView.branchLabel).fontSize),
+    assert.equal(direction.textContent, "↑");
+    globalThis.attachToDOM(branchView.element);
+    assert.ok(
+      parseFloat(getComputedStyle(direction).fontSize) >
+        parseFloat(getComputedStyle(branchView.branchLabel).fontSize),
     );
 
     // The branch picker reads its counts per branch, from the refs snapshot.
     await mainModule.getBranchListView().toggle();
     const selectList = mainModule.branchListView.selectList;
     const item = selectList.getItems().find((entry) => entry.branch === "main");
-    expect(item.upstream.name).toBe("origin/main");
-    expect(item.upstream.ahead).toBe(1);
+    assert.equal(item.upstream.name, "origin/main");
+    assert.equal(item.upstream.ahead, 1);
 
     const row = Array.from(selectList.getElement().querySelectorAll(".list-group li")).find(
       (element) =>
@@ -1126,8 +1215,8 @@ describe("git-center", () => {
           .querySelector(".primary-line.icon-git-branch .primary-text")
           ?.textContent.startsWith("main "),
     );
-    expect(row.querySelector(".secondary-line").textContent).toContain("Commit that the remote");
-    expect(chipTexts(row.querySelector(".trailing-block"))).toEqual(["↑1", "current"]);
+    assert.ok(row.querySelector(".secondary-line").textContent.includes("Commit that the remote"));
+    assert.deepEqual(chipTexts(row.querySelector(".trailing-block")), ["↑1", "current"]);
   });
 
   it("reports a deleted upstream instead of claiming the branch is up to date", async () => {
@@ -1153,16 +1242,16 @@ describe("git-center", () => {
     const refsUpstream = repoA.repository
       .getRefsSnapshot()
       .branches.find((branch) => branch.isHead).upstream;
-    expect(repoA.repository.getRefsSnapshot()).toBe(previousRefs);
-    expect(snapshot.upstream && snapshot.upstream.ahead).toBe(0);
-    expect(snapshot.upstream && snapshot.upstream.behind).toBe(0);
-    expect(snapshot.upstream.gone).toBe(true);
-    expect(refsUpstream.gone).toBe(false);
+    assert.equal(repoA.repository.getRefsSnapshot(), previousRefs);
+    assert.ok((snapshot.upstream && snapshot.upstream.ahead) === 0);
+    assert.ok((snapshot.upstream && snapshot.upstream.behind) === 0);
+    assert.equal(snapshot.upstream.gone, true);
+    assert.equal(refsUpstream.gone, false);
 
     const branchView = mainModule.branchStatusView;
     branchView.update();
-    expect(chipTexts(branchView.divergenceLabel)).toEqual(["gone"]);
-    expect(branchView.branchTooltipDisposable).toBeTruthy();
+    assert.deepEqual(chipTexts(branchView.divergenceLabel), ["gone"]);
+    assert.ok(branchView.branchTooltipDisposable);
   });
 
   it("does not label an existing unborn upstream as gone", async () => {
@@ -1176,40 +1265,51 @@ describe("git-center", () => {
       await lumine.repositories.executeGit(["fetch", "origin", "main"], directory);
       await repository.refreshStatusSnapshot();
       const snapshot = repository.getStatusSnapshot();
-      expect(snapshot.head.unborn).toBe(true);
-      expect(snapshot.upstream.name).toBe("origin/main");
-      expect(snapshot.upstream.gone).toBeUndefined();
+      assert.equal(snapshot.head.unborn, true);
+      assert.equal(snapshot.upstream.name, "origin/main");
+      assert.equal(snapshot.upstream.gone, undefined);
       lumine.repositories.setActiveRepository(repository);
       mainModule.branchStatusView.update();
-      expect(mainModule.branchStatusView.branchLabel.textContent).toBe("future");
-      expect(chipTexts(mainModule.branchStatusView.divergenceLabel)).toEqual([]);
-      expect(headUpstream(repository, { preferStatus: true })).toBeNull();
+      assert.equal(mainModule.branchStatusView.branchLabel.textContent, "future");
+      assert.deepEqual(chipTexts(mainModule.branchStatusView.divergenceLabel), []);
+      assert.equal(headUpstream(repository, { preferStatus: true }), null);
     } finally {
       lumine.repositories.setActiveRepository(repoA.repository);
       lumine.repositories.forget(repository);
     }
   });
 
-  it("enters the repository list at either end when nothing is active", () => {
+  it("enters the repository list at either end when nothing is active", (t) => {
     const repositoryView = mainModule.repositoryStatusView;
     const sorted = [repoA.repository, repoB.repository].sort((a, b) =>
       path.basename(a.getWorkingDirectory()).localeCompare(path.basename(b.getWorkingDirectory())),
     );
-    spyOn(lumine.repositories, "getRepositories").and.returnValue(sorted);
-    spyOn(lumine.repositories, "getActiveRepository").and.returnValue(null);
-    spyOn(lumine.repositories, "setActiveRepository");
+    const getRepositoriesResult4 = sorted;
+    t.mock.method(lumine.repositories, "getRepositories", () => getRepositoriesResult4);
+    t.mock.method(lumine.repositories, "getActiveRepository", () => null);
+    t.mock.method(lumine.repositories, "setActiveRepository", () => {});
 
     // Stepping off "no active repository" must not skip past the far end.
     repositoryView.cycleRepository(-1);
-    expect(lumine.repositories.setActiveRepository).toHaveBeenCalledWith(
-      sorted[sorted.length - 1],
-      {
-        pin: false,
-      },
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        lumine.repositories.setActiveRepository.mock.calls,
+        [
+          sorted[sorted.length - 1],
+          {
+            pin: false,
+          },
+        ],
+      ),
     );
 
     repositoryView.cycleRepository(1);
-    expect(lumine.repositories.setActiveRepository).toHaveBeenCalledWith(sorted[0], { pin: false });
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        lumine.repositories.setActiveRepository.mock.calls,
+        [sorted[0], { pin: false }],
+      ),
+    );
   });
 
   it("leaves branch actions on one line and shows commit details below refs", async () => {
@@ -1221,53 +1321,76 @@ describe("git-center", () => {
 
     // The three action rows carry no secondary line, so they stay compact.
     for (const row of rows.slice(0, 3)) {
-      expect(row.classList.contains("two-lines")).toBe(false);
-      expect(row.querySelector(".secondary-line")).toBeNull();
+      assert.equal(row.classList.contains("two-lines"), false);
+      assert.equal(row.querySelector(".secondary-line"), null);
     }
 
     const branchRow = rows[3];
-    expect(branchRow.classList.contains("two-lines")).toBe(true);
-    expect(branchRow.querySelector(".secondary-line").textContent).toMatch(
+    assert.equal(branchRow.classList.contains("two-lines"), true);
+    assert.match(
+      branchRow.querySelector(".secondary-line").textContent,
       /^Git Center Specs • [0-9a-f]{7} • Initial commit$/,
     );
   });
 
-  it("creates branches from HEAD or another ref and checks out detached", async () => {
+  it("creates branches from HEAD or another ref and checks out detached", async (t) => {
     const branchListView = mainModule.getBranchListView();
     const operations = repoA.repository.getOperations();
-    spyOn(operations, "checkout").and.returnValue(Promise.resolve());
+    const checkoutResult2 = Promise.resolve();
+    t.mock.method(operations, "checkout", () => checkoutResult2);
 
     branchListView.performAction("create");
     const nameInputDialog = branchListView.branchNameDialog.inputDialog;
-    expect(nameInputDialog.getInfoMessage()).toBe("Please provide a new branch name");
-    expect(nameInputDialog.getPlaceholderText()).toBe("");
+    assert.equal(nameInputDialog.getInfoMessage(), "Please provide a new branch name");
+    assert.equal(nameInputDialog.getPlaceholderText(), "");
     nameInputDialog.getQueryEditor().setText("new-branch");
     await lumine.commands.dispatch(nameInputDialog.getElement(), "core:confirm");
-    expect(operations.checkout).toHaveBeenCalledWith("new-branch", { createNew: true });
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        operations.checkout.mock.calls,
+        ["new-branch", { createNew: true }],
+      ),
+    );
 
     await branchListView.showReferenceList("create-from", repoA.repository);
-    expect(branchListView.referenceList.supportsKeepOpen()).toBe(false);
-    expect(
-      branchListView.referenceList.getAvailableActions().map(({ command }) => command),
-    ).not.toContain("select-list:toggle-keep-open");
+    assert.equal(branchListView.referenceList.supportsKeepOpen(), false);
+    assert.ok(
+      !branchListView.referenceList
+        .getAvailableActions()
+        .map(({ command }) => command)
+        .includes("select-list:toggle-keep-open"),
+    );
     const main = branchListView.referenceList.getItems().find((item) => item.reference === "main");
     await branchListView.referenceList.selectItemById(main.id);
     await branchListView.referenceList.confirmSelection();
     nameInputDialog.getQueryEditor().setText("from-main");
     await lumine.commands.dispatch(nameInputDialog.getElement(), "core:confirm");
-    expect(operations.checkout).toHaveBeenCalledWith("from-main", {
-      createNew: true,
-      startPoint: "main",
-    });
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        operations.checkout.mock.calls,
+        [
+          "from-main",
+          {
+            createNew: true,
+            startPoint: "main",
+          },
+        ],
+      ),
+    );
 
     await branchListView.showReferenceList("detach", repoA.repository);
-    expect(branchListView.referenceList.supportsKeepOpen()).toBe(true);
+    assert.equal(branchListView.referenceList.supportsKeepOpen(), true);
     const detachedMain = branchListView.referenceList
       .getItems()
       .find((item) => item.reference === "main");
     await branchListView.referenceList.selectItemById(detachedMain.id);
     await branchListView.referenceList.confirmSelection();
-    expect(operations.checkout).toHaveBeenCalledWith("main", { detach: true });
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        operations.checkout.mock.calls,
+        ["main", { detach: true }],
+      ),
+    );
   });
 
   describe("worktrees", () => {
@@ -1282,19 +1405,25 @@ describe("git-center", () => {
       const selectList = mainModule.worktreeListView.selectList;
 
       const worktrees = selectList.getItems().filter((item) => !item.action);
-      expect(worktrees.map((item) => item.branch)).toEqual(["main", "feature"]);
-      expect(worktrees.map((item) => item.current)).toEqual([true, false]);
-      expect(worktrees[1].path).toBe(worktreePath);
+      assert.deepEqual(
+        worktrees.map((item) => item.branch),
+        ["main", "feature"],
+      );
+      assert.deepEqual(
+        worktrees.map((item) => item.current),
+        [true, false],
+      );
+      assert.equal(worktrees[1].path, worktreePath);
 
       const rows = Array.from(
         selectList.getElement().querySelectorAll(".list-group > li:not(.select-list-separator)"),
       );
       // The two action rows stay compact; a worktree carries its path below.
-      expect(rows[0].classList.contains("two-lines")).toBe(false);
-      expect(rows[2].querySelector(".secondary-line").textContent).toBe(repoA.workingDirectory);
-      expect(rows[3].querySelector(".secondary-line").textContent).toBe(worktreePath);
-      expect(chipTexts(rows[2].querySelector(".trailing-block"))).toContain("current");
-      expect(chipTexts(rows[3].querySelector(".trailing-block"))).toContain("feature");
+      assert.equal(rows[0].classList.contains("two-lines"), false);
+      assert.equal(rows[2].querySelector(".secondary-line").textContent, repoA.workingDirectory);
+      assert.equal(rows[3].querySelector(".secondary-line").textContent, worktreePath);
+      assert.ok(chipTexts(rows[2].querySelector(".trailing-block")).includes("current"));
+      assert.ok(chipTexts(rows[3].querySelector(".trailing-block")).includes("feature"));
     });
 
     it("offers only the actions that apply to each worktree-picker row", async () => {
@@ -1309,69 +1438,88 @@ describe("git-center", () => {
       let actions = await actionsFor(
         selectList.getItems().find((item) => item.action === "create"),
       );
-      expect(actions.map((action) => action.command)).toEqual([
-        "git-center:create-worktree",
-        "select-list:toggle-keep-open",
-      ]);
-      expect(actions[0].primary).toBe(true);
+      assert.deepEqual(
+        actions.map((action) => action.command),
+        ["git-center:create-worktree", "select-list:toggle-keep-open"],
+      );
+      assert.equal(actions[0].primary, true);
 
       actions = await actionsFor(selectList.getItems().find((item) => item.action === "prune"));
-      expect(actions.map((action) => action.command)).toEqual([
-        "git-center:prune-worktrees",
-        "select-list:toggle-keep-open",
-      ]);
-      expect(actions[0].primary).toBe(true);
+      assert.deepEqual(
+        actions.map((action) => action.command),
+        ["git-center:prune-worktrees", "select-list:toggle-keep-open"],
+      );
+      assert.equal(actions[0].primary, true);
 
       const worktree = selectList.getItems().find((item) => item.path === worktreePath);
       actions = await actionsFor(worktree);
-      expect(actions.map((action) => action.command)).toEqual([
-        "git-center:open-worktree-in-this-window",
-        "git-center:open-worktree-with",
-        "git-center:open-worktree-external",
-        "git-center:show-worktree-in-folder",
-        "git-center:open-worktree-in-new-window",
-        "git-center:add-worktree-to-window",
-        "git-center:lock-worktree",
-        "git-center:move-worktree",
-        "git-center:remove-worktree",
-        "select-list:toggle-keep-open",
-      ]);
-      expect(actions[0].primary).toBe(true);
-      expect(actions.some((action) => action.command === "git-center:unlock-worktree")).toBe(false);
+      assert.deepEqual(
+        actions.map((action) => action.command),
+        [
+          "git-center:open-worktree-in-this-window",
+          "git-center:open-worktree-with",
+          "git-center:open-worktree-external",
+          "git-center:show-worktree-in-folder",
+          "git-center:open-worktree-in-new-window",
+          "git-center:add-worktree-to-window",
+          "git-center:lock-worktree",
+          "git-center:move-worktree",
+          "git-center:remove-worktree",
+          "select-list:toggle-keep-open",
+        ],
+      );
+      assert.equal(actions[0].primary, true);
+      assert.equal(
+        actions.some((action) => action.command === "git-center:unlock-worktree"),
+        false,
+      );
 
       worktree.locked = true;
       actions = selectList.getAvailableActions();
-      expect(actions.some((action) => action.command === "git-center:lock-worktree")).toBe(false);
-      expect(actions.some((action) => action.command === "git-center:unlock-worktree")).toBe(true);
+      assert.equal(
+        actions.some((action) => action.command === "git-center:lock-worktree"),
+        false,
+      );
+      assert.equal(
+        actions.some((action) => action.command === "git-center:unlock-worktree"),
+        true,
+      );
 
       await selectList.selectNone();
-      expect(selectList.getAvailableActions().map((action) => action.command)).toEqual([
-        "select-list:toggle-keep-open",
-      ]);
+      assert.deepEqual(
+        selectList.getAvailableActions().map((action) => action.command),
+        ["select-list:toggle-keep-open"],
+      );
     });
 
-    it("dispatches each semantic worktree primary action once", async () => {
+    it("dispatches each semantic worktree primary action once", async (t) => {
       const worktreeListView = mainModule.getWorktreeListView();
       await worktreeListView.toggle();
       const selectList = worktreeListView.selectList;
-      const confirm = spyOn(worktreeListView, "confirmWorktree");
-      const perform = spyOn(worktreeListView, "performAction");
+      const confirm = t.mock.method(worktreeListView, "confirmWorktree", () => {});
+      const perform = t.mock.method(worktreeListView, "performAction", () => {});
 
       const worktree = selectList.getItems().find((item) => item.path === worktreePath);
       await selectList.selectItem(worktree);
       await selectList.runAction("git-center:open-worktree-in-this-window", { source: "spec" });
-      expect(confirm).toHaveBeenCalledOnceWith(worktree);
+      assert.deepEqual(
+        confirm.mock.calls.map((call) => call.arguments),
+        [[worktree]],
+      );
 
       const create = selectList.getItems().find((item) => item.action === "create");
       await selectList.selectItem(create);
       await selectList.runAction("git-center:create-worktree", { source: "spec" });
-      expect(perform).toHaveBeenCalledOnceWith("create");
+      assert.deepEqual(
+        perform.mock.calls.map((call) => call.arguments),
+        [["create"]],
+      );
 
       const prune = selectList.getItems().find((item) => item.action === "prune");
       await selectList.selectItem(prune);
       await selectList.runAction("git-center:prune-worktrees", { source: "spec" });
-      expect(perform).toHaveBeenCalledWith("prune");
-      expect(perform.calls.count()).toBe(2);
+      assert.ok(perform.mock.calls.some((call) => isDeepStrictEqual(call.arguments, ["prune"])));
+      assert.equal(perform.mock.callCount(), 2);
     });
 
     // Every `update({items})` re-filters, and re-filtering selects the first
@@ -1385,18 +1533,18 @@ describe("git-center", () => {
       await selectList.selectItem(
         selectList.getItems().find((entry) => entry.path === worktreePath),
       );
-      expect(selectList.getSelectedItem().path).toBe(worktreePath);
+      assert.equal(selectList.getSelectedItem().path, worktreePath);
 
       await repoA.repository.refreshStatusSnapshot();
       await worktreeListView.requestRefresh();
 
-      expect(selectList.getSelectedItem().path).toBe(worktreePath);
+      assert.equal(selectList.getSelectedItem().path, worktreePath);
     });
 
-    it("opens the selected worktree in this window, alongside it, or in a new window", async () => {
-      spyOn(lumine.project, "setState");
-      spyOn(lumine.project, "addPaths");
-      spyOn(lumine.application, "openWindow");
+    it("opens the selected worktree in this window, alongside it, or in a new window", async (t) => {
+      t.mock.method(lumine.project, "setState", () => {});
+      t.mock.method(lumine.project, "addPaths", () => {});
+      t.mock.method(lumine.application, "openWindow", () => {});
 
       const worktreeListView = mainModule.getWorktreeListView();
       await worktreeListView.toggle();
@@ -1406,16 +1554,33 @@ describe("git-center", () => {
 
       await worktreeListView.selectList.selectItemById(item.id);
       await worktreeListView.selectList.confirmSelection();
-      expect(lumine.project.setState).toHaveBeenCalledWith([worktreePath]);
+      assert.ok(
+        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+          lumine.project.setState.mock.calls,
+          [[worktreePath]],
+        ),
+      );
 
       worktreeListView.openSelected(item, "add");
-      expect(lumine.project.addPaths).toHaveBeenCalledWith([worktreePath], { mustExist: true });
+      assert.ok(
+        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+          lumine.project.addPaths.mock.calls,
+          [[worktreePath], { mustExist: true }],
+        ),
+      );
 
       worktreeListView.openSelected(item, "new-window");
-      expect(lumine.application.openWindow).toHaveBeenCalledWith({
-        pathsToOpen: [worktreePath],
-        newWindow: true,
-      });
+      assert.ok(
+        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+          lumine.application.openWindow.mock.calls,
+          [
+            {
+              pathsToOpen: [worktreePath],
+              newWindow: true,
+            },
+          ],
+        ),
+      );
     });
 
     it("locks, unlocks, and removes a worktree through the item actions", async () => {
@@ -1435,38 +1600,41 @@ describe("git-center", () => {
       const locked = repoA.repository
         .getRefsSnapshot()
         .worktrees.find((entry) => entry.branch === "refs/heads/feature");
-      expect(locked.locked).toBe(true);
-      expect(locked.lockedReason).toBe("held for the spec");
+      assert.equal(locked.locked, true);
+      assert.equal(locked.lockedReason, "held for the spec");
 
       await worktreeListView.unlockSelected(item);
       await repoA.repository.refreshRefsSnapshot();
-      expect(
+      assert.equal(
         repoA.repository
           .getRefsSnapshot()
           .worktrees.find((entry) => entry.branch === "refs/heads/feature").locked,
-      ).toBe(false);
+        false,
+      );
 
       await worktreeListView.removeSelected(item);
       await repoA.repository.refreshRefsSnapshot();
-      expect(repoA.repository.getRefsSnapshot().worktrees.map((entry) => entry.branch)).toEqual([
-        "refs/heads/main",
-      ]);
+      assert.deepEqual(
+        repoA.repository.getRefsSnapshot().worktrees.map((entry) => entry.branch),
+        ["refs/heads/main"],
+      );
     });
 
     // Git allows one worktree per branch and fails the checkout outright, so
     // the row has to say so before Enter rather than after.
-    it("marks a branch held by another worktree and routes to it instead of checking out", async () => {
+    it("marks a branch held by another worktree and routes to it instead of checking out", async (t) => {
       const operations = repoA.repository.getOperations();
-      spyOn(operations, "checkout").and.returnValue(Promise.resolve());
-      spyOn(lumine.notifications, "addWarning");
+      const checkoutResult3 = Promise.resolve();
+      t.mock.method(operations, "checkout", () => checkoutResult3);
+      t.mock.method(lumine.notifications, "addWarning", () => {});
 
       const branchListView = mainModule.getBranchListView();
       await branchListView.toggle();
       const feature = branchListView.selectList
         .getItems()
         .find((item) => item.branch === "feature");
-      expect(feature.worktree.path).toBe(worktreePath);
-      expect(feature.current).toBe(false);
+      assert.equal(feature.worktree.path, worktreePath);
+      assert.equal(feature.current, false);
 
       const rows = Array.from(
         branchListView.selectList
@@ -1476,19 +1644,21 @@ describe("git-center", () => {
       const featureRow = rows.find((row) =>
         row.querySelector(".primary-text").textContent.trim().startsWith("feature"),
       );
-      expect(chipTexts(featureRow.querySelector(".trailing-block"))).toContain(
-        path.basename(worktreePath),
+      assert.ok(
+        chipTexts(featureRow.querySelector(".trailing-block")).includes(
+          path.basename(worktreePath),
+        ),
       );
 
       branchListView.confirmCheckoutItem(feature);
-      expect(operations.checkout).not.toHaveBeenCalled();
-      const [message, options] = lumine.notifications.addWarning.calls.mostRecent().args;
-      expect(message).toBe("The branch is checked out in another worktree");
-      expect(options.detail).toBe(`Branch: feature\nPath: ${worktreePath}`);
-      expect(options.buttons.map((button) => button.text)).toEqual([
-        "Open Worktree",
-        "Open in New Window",
-      ]);
+      assert.equal(operations.checkout.mock.callCount(), 0);
+      const [message, options] = lumine.notifications.addWarning.mock.calls.at(-1).arguments;
+      assert.equal(message, "The branch is checked out in another worktree");
+      assert.equal(options.detail, `Branch: feature\nPath: ${worktreePath}`);
+      assert.deepEqual(
+        options.buttons.map((button) => button.text),
+        ["Open Worktree", "Open in New Window"],
+      );
     });
 
     // The branch this worktree holds is still the branch this worktree is on,
@@ -1497,21 +1667,22 @@ describe("git-center", () => {
       const branchListView = mainModule.getBranchListView();
       await branchListView.toggle();
       const main = branchListView.selectList.getItems().find((item) => item.branch === "main");
-      expect(main.current).toBe(true);
-      expect(main.worktree).toBeNull();
+      assert.equal(main.current, true);
+      assert.equal(main.worktree, null);
     });
 
     it("creates a worktree from the picker as a flow step", async () => {
-      jasmine.attachToDOM(lumine.workspace.getElement());
+      globalThis.attachToDOM(lumine.workspace.getElement());
       const worktreeListView = mainModule.getWorktreeListView();
       await worktreeListView.toggle();
-      expect(lumine.workspace.getModalTrail()).toEqual([]);
+      assert.deepEqual(lumine.workspace.getModalTrail(), []);
 
       await worktreeListView.showCreateDialog(repoA.repository);
-      expect(lumine.workspace.getModalTrail()).toEqual(["Worktrees", "New worktree"]);
+      assert.deepEqual(lumine.workspace.getModalTrail(), ["Worktrees", "New worktree"]);
       const dialog = worktreeListView.textDialog.inputDialog;
       // The suggestion is a sibling of the repository named after its head.
-      expect(dialog.getQuery()).toBe(
+      assert.equal(
+        dialog.getQuery(),
         path.join(
           path.dirname(repoA.workingDirectory),
           `${path.basename(repoA.workingDirectory)}-main`,
@@ -1523,9 +1694,12 @@ describe("git-center", () => {
       await lumine.commands.dispatch(dialog.getElement(), "core:confirm");
       await repoA.repository.refreshRefsSnapshot();
 
-      expect(fs.existsSync(path.join(created, "file.txt"))).toBe(true);
-      expect(repoA.repository.getRefsSnapshot().worktrees.map((entry) => entry.branch)).toContain(
-        "refs/heads/topic",
+      assert.equal(fs.existsSync(path.join(created, "file.txt")), true);
+      assert.ok(
+        repoA.repository
+          .getRefsSnapshot()
+          .worktrees.map((entry) => entry.branch)
+          .includes("refs/heads/topic"),
       );
     });
 
@@ -1539,50 +1713,54 @@ describe("git-center", () => {
       const worktreeListView = mainModule.getWorktreeListView();
 
       const created = path.join(makeWorkdir("git-center-existing-"), "spare");
-      expect(await worktreeListView.createWorktree(repoA.repository, created)).toBe(true);
+      assert.equal(await worktreeListView.createWorktree(repoA.repository, created), true);
       await repoA.repository.refreshRefsSnapshot();
 
-      expect(repoA.repository.getRefsSnapshot().worktrees.map((entry) => entry.branch)).toContain(
-        "refs/heads/spare",
+      assert.ok(
+        repoA.repository
+          .getRefsSnapshot()
+          .worktrees.map((entry) => entry.branch)
+          .includes("refs/heads/spare"),
       );
     });
   });
 
-  it("builds a breadcrumb trail through the create-from flow and navigates back", async () => {
-    jasmine.attachToDOM(lumine.workspace.getElement());
+  it("builds a breadcrumb trail through the create-from flow and navigates back", async (t) => {
+    globalThis.attachToDOM(lumine.workspace.getElement());
     const branchListView = mainModule.getBranchListView();
     const operations = repoA.repository.getOperations();
-    spyOn(operations, "checkout").and.returnValue(Promise.resolve());
+    const checkoutResult4 = Promise.resolve();
+    t.mock.method(operations, "checkout", () => checkoutResult4);
 
     await branchListView.toggle();
-    expect(branchListView.selectListHost.isVisible()).toBe(true);
-    expect(lumine.workspace.getModalTrail()).toEqual([]);
+    assert.equal(branchListView.selectListHost.isVisible(), true);
+    assert.deepEqual(lumine.workspace.getModalTrail(), []);
 
     // Entering the reference list adopts the visible branch list as the root.
     await branchListView.showReferenceList("create-from", repoA.repository);
-    expect(branchListView.selectListHost.isVisible()).toBe(false);
-    expect(branchListView.referenceListHost.isVisible()).toBe(true);
-    expect(lumine.workspace.getModalTrail()).toEqual(["Branches", "Create from"]);
+    assert.equal(branchListView.selectListHost.isVisible(), false);
+    assert.equal(branchListView.referenceListHost.isVisible(), true);
+    assert.deepEqual(lumine.workspace.getModalTrail(), ["Branches", "Create from"]);
 
     const itemsBefore = branchListView.referenceList.getItems();
     const main = itemsBefore.find((item) => item.reference === "main");
     await branchListView.referenceList.selectItemById(main.id);
     await branchListView.referenceList.confirmSelection();
-    expect(branchListView.branchNameDialog.inputDialogHost.isVisible()).toBe(true);
-    expect(lumine.workspace.getModalTrail()).toEqual(["Branches", "Create from", "main"]);
+    assert.equal(branchListView.branchNameDialog.inputDialogHost.isVisible(), true);
+    assert.deepEqual(lumine.workspace.getModalTrail(), ["Branches", "Create from", "main"]);
 
     // Going back re-shows the reference list with its items intact - no reload.
-    expect(lumine.workspace.popModal()).toBe(true);
-    expect(branchListView.referenceListHost.isVisible()).toBe(true);
+    assert.equal(lumine.workspace.popModal(), true);
+    assert.equal(branchListView.referenceListHost.isVisible(), true);
     const itemsAfter = branchListView.referenceList.getItems();
-    expect(itemsAfter.length).toBe(itemsBefore.length);
-    itemsAfter.forEach((item, index) => expect(item).toBe(itemsBefore[index]));
-    expect(lumine.workspace.getModalTrail()).toEqual(["Branches", "Create from"]);
+    assert.equal(itemsAfter.length, itemsBefore.length);
+    itemsAfter.forEach((item, index) => assert.equal(item, itemsBefore[index]));
+    assert.deepEqual(lumine.workspace.getModalTrail(), ["Branches", "Create from"]);
 
     // Escape cancels the visible step, which ends the whole trail.
     lumine.commands.dispatch(branchListView.referenceList.getElement(), "core:cancel");
-    expect(branchListView.referenceListHost.isVisible()).toBe(false);
-    expect(branchListView.selectListHost.isVisible()).toBe(false);
-    expect(lumine.workspace.getModalTrail()).toEqual([]);
+    assert.equal(branchListView.referenceListHost.isVisible(), false);
+    assert.equal(branchListView.selectListHost.isVisible(), false);
+    assert.deepEqual(lumine.workspace.getModalTrail(), []);
   });
 });

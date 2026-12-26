@@ -1,7 +1,9 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Git Center full-scan dialog request lifetime", () => {
   let main, view;
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
     main = (await lumine.packages.activatePackage("git-center")).mainModule;
     view = main.getWorktreeListView();
   });
@@ -26,20 +28,20 @@ describe("Git Center full-scan dialog request lifetime", () => {
     const current = dialog.confirm();
     finishOld(true);
     await old;
-    expect(dialog.inputDialogHost.isVisible()).toBe(true);
-    expect(dialog.inputDialog.getQuery()).toBe("current");
-    expect(dialog.pending).toBe(true);
+    assert.equal(dialog.inputDialogHost.isVisible(), true);
+    assert.equal(dialog.inputDialog.getQuery(), "current");
+    assert.equal(dialog.pending, true);
     finishCurrent(false);
     await current;
-    expect(dialog.inputDialogHost.isVisible()).toBe(true);
-    expect(dialog.pending).toBe(false);
+    assert.equal(dialog.inputDialogHost.isVisible(), true);
+    assert.equal(dialog.pending, false);
   });
   it("preserves a current successful confirmation and selected opening value", async () => {
     const dialog = view.textDialog;
     dialog.show({ prompt: "Current", value: "suggestion", onConfirm: () => Promise.resolve(true) });
-    expect(dialog.inputDialog.getQueryEditor().getSelectedText()).toBe("suggestion");
+    assert.equal(dialog.inputDialog.getQueryEditor().getSelectedText(), "suggestion");
     await dialog.confirm();
-    expect(dialog.inputDialogHost.isVisible()).toBe(false);
+    assert.equal(dialog.inputDialogHost.isVisible(), false);
   });
   it("does not show a late worktree path prompt after its picker has been destroyed", async () => {
     let finish;
@@ -56,7 +58,7 @@ describe("Git Center full-scan dialog request lifetime", () => {
     } catch (caught) {
       error = caught;
     }
-    expect(error).toBeUndefined();
-    expect(view.textDialog.inputDialogHost.isVisible()).toBe(false);
+    assert.equal(error, undefined);
+    assert.equal(view.textDialog.inputDialogHost.isVisible(), false);
   });
 });

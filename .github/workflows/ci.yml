@@ -38,9 +38,9 @@ jobs:
         run: npm pack --dry-run --json
 
   integration:
-    # Run the Jasmine spec suite inside a real Lumine build; the specs exercise
+    # Run the Node integration suite inside a real Lumine build; the specs exercise
     # the editor runtime (text editors, config, and service wiring).
-    name: Lumine integration specs on ${{ matrix.os }}
+    name: Lumine integration tests on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -50,8 +50,6 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      LUMINE_JASMINE_REPORTER: list
     steps:
       - uses: actions/checkout@v7
         with:
@@ -90,13 +88,13 @@ jobs:
       - name: Rebuild native modules for Electron
         working-directory: lumine
         run: npm run build
-      - name: Run the Jasmine spec suite on Linux
+      - name: Run the Node integration suite on Linux
         if: runner.os == 'Linux'
         working-directory: lumine
         timeout-minutes: 20
-        run: xvfb-run --auto-servernum npm start -- --test ../git-center/spec
-      - name: Run the Jasmine spec suite on macOS and Windows
+        run: xvfb-run --auto-servernum node script/test-renderer.js ../git-center/test/integration
+      - name: Run the Node integration suite on macOS and Windows
         if: runner.os != 'Linux'
         working-directory: lumine
         timeout-minutes: 20
-        run: npm start -- --test ../git-center/spec
+        run: node script/test-renderer.js ../git-center/test/integration

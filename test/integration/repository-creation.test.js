@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -6,12 +8,11 @@ describe("Git Center repository creation", () => {
   let main, temporaryDirectory;
 
   beforeEach(() => {
-    jasmine.useRealClock();
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     temporaryDirectory = fs.realpathSync.native(
       fs.mkdtempSync(path.join(os.tmpdir(), "git-center-creation-")),
     );
-    main = Object.create(require("../lib/main"));
+    main = Object.create(require("../../lib/main"));
     main.activate();
   });
 
@@ -47,13 +48,13 @@ describe("Git Center repository creation", () => {
   it("initializes the chosen new directory and adds it to the project after success", async () => {
     const directoryPath = path.join(temporaryDirectory, "new-project");
     const { promise, dialog } = await openDialog("initialize", { directoryPath });
-    expect(lumine.project.contains(directoryPath)).toBe(false);
+    assert.equal(lumine.project.contains(directoryPath), false);
     await dialog.submit();
     const repository = await promise;
-    expect(path.normalize(repository.getWorkingDirectory())).toBe(directoryPath);
-    expect(fs.statSync(path.join(directoryPath, ".git")).isDirectory()).toBe(true);
-    expect(lumine.project.getPaths()).toContain(directoryPath);
-    expect(dialog.closed).toBe(true);
+    assert.equal(path.normalize(repository.getWorkingDirectory()), directoryPath);
+    assert.equal(fs.statSync(path.join(directoryPath, ".git")).isDirectory(), true);
+    assert.ok(lumine.project.getPaths().includes(directoryPath));
+    assert.equal(dialog.closed, true);
   });
 
   it("clones a real local repository using the selected remote name", async () => {
@@ -71,16 +72,17 @@ describe("Git Center repository creation", () => {
       destinationPath,
       remoteName: "upstream",
     });
-    expect(lumine.project.contains(destinationPath)).toBe(false);
+    assert.equal(lumine.project.contains(destinationPath), false);
     await dialog.submit();
     const repository = await promise;
-    expect(path.normalize(repository.getWorkingDirectory())).toBe(destinationPath);
-    expect(fs.readFileSync(path.join(destinationPath, "example.txt"), "utf8")).toBe(
+    assert.equal(path.normalize(repository.getWorkingDirectory()), destinationPath);
+    assert.equal(
+      fs.readFileSync(path.join(destinationPath, "example.txt"), "utf8"),
       "Cloned content",
     );
     const remotes = await repository.getOperations().executeGit(["remote"], { readOnly: true });
-    expect(remotes.stdout.trim()).toBe("upstream");
-    expect(lumine.project.getPaths()).toContain(destinationPath);
+    assert.equal(remotes.stdout.trim(), "upstream");
+    assert.ok(lumine.project.getPaths().includes(destinationPath));
   });
 
   it("proposes repository names for URL, SCP, local and relative clone sources", async () => {
@@ -98,16 +100,18 @@ describe("Git Center repository creation", () => {
       "/projects/git-panel",
     ]) {
       enter(dialog, "sourceURL", source);
-      expect(dialog.fields.destinationPath.getText())
-        .withContext(source)
-        .toBe(path.join(temporaryDirectory, "git-panel"));
+      assert.equal(
+        dialog.fields.destinationPath.getText(),
+        path.join(temporaryDirectory, "git-panel"),
+        source,
+      );
     }
     for (const source of ["https://github.com", ""]) {
       enter(dialog, "sourceURL", source);
-      expect(dialog.fields.destinationPath.getText()).withContext(source).toBe(temporaryDirectory);
+      assert.equal(dialog.fields.destinationPath.getText(), temporaryDirectory, source);
     }
     dialog.cancel();
-    expect(await promise).toBeNull();
+    assert.equal(await promise, null);
   });
 
   it("preserves an edited destination and remote when the clone source changes", async () => {
@@ -117,35 +121,35 @@ describe("Git Center repository creation", () => {
     enter(dialog, "destinationPath", destinationPath);
     enter(dialog, "remoteName", "upstream");
     enter(dialog, "sourceURL", "https://example.invalid/second.git");
-    expect(dialog.fields.destinationPath.getText()).toBe(destinationPath);
-    expect(dialog.fields.remoteName.getText()).toBe("upstream");
+    assert.equal(dialog.fields.destinationPath.getText(), destinationPath);
+    assert.equal(dialog.fields.remoteName.getText(), "upstream");
     dialog.cancel();
     await promise;
   });
 
-  it("keeps invalid editor drafts without reading oversized fields or submitting them", async () => {
-    const clone = spyOn(lumine.repositories, "clone");
+  it("keeps invalid editor drafts without reading oversized fields or submitting them", async (t) => {
+    const clone = t.mock.method(lumine.repositories, "clone", () => {});
     const { promise, dialog } = await openDialog("clone");
     const source = dialog.fields.sourceURL;
-    const read = spyOn(source, "getText").and.callThrough();
+    const read = t.mock.method(source, "getText");
     source.setText("x".repeat(64 * 1024 + 1));
-    read.calls.reset();
+    read.mock.resetCalls();
     dialog.validate();
     await dialog.submit();
-    expect(read).not.toHaveBeenCalled();
-    expect(dialog.submitButton.disabled).toBe(true);
-    expect(dialog.status.textContent).toContain("64 Ki");
-    expect(source.getBuffer().getLength()).toBe(64 * 1024 + 1);
-    expect(clone).not.toHaveBeenCalled();
+    assert.equal(read.mock.callCount(), 0);
+    assert.equal(dialog.submitButton.disabled, true);
+    assert.ok(dialog.status.textContent.includes("64 Ki"));
+    assert.equal(source.getBuffer().getLength(), 64 * 1024 + 1);
+    assert.equal(clone.mock.callCount(), 0);
     source.setText("https://example.invalid/first.git\nsecond");
-    expect(dialog.submitButton.disabled).toBe(true);
-    expect(dialog.status.textContent).toContain("single line");
+    assert.equal(dialog.submitButton.disabled, true);
+    assert.ok(dialog.status.textContent.includes("single line"));
     source.setText("https://example.invalid/valid.git");
-    expect(dialog.submitButton.disabled).toBe(false);
-    expect(dialog.status.textContent).toBe("");
+    assert.equal(dialog.submitButton.disabled, false);
+    assert.equal(dialog.status.textContent, "");
     dialog.cancel();
-    expect(await promise).toBeNull();
-    expect(source.isDestroyed()).toBe(true);
+    assert.equal(await promise, null);
+    assert.equal(source.isDestroyed(), true);
   });
 
   it("cycles keyboard focus through mini fields and actions and keeps their accessible labels", async () => {
@@ -153,52 +157,55 @@ describe("Git Center repository creation", () => {
     const source = dialog.fields.sourceURL.getElement();
     const destination = dialog.fields.destinationPath.getElement();
     const remote = dialog.fields.remoteName.getElement();
-    expect(source.getAttribute("aria-label")).toBe("Clone from");
-    expect(destination.getAttribute("aria-label")).toBe("Destination directory");
+    assert.equal(source.getAttribute("aria-label"), "Clone from");
+    assert.equal(destination.getAttribute("aria-label"), "Destination directory");
     source.focus();
     await lumine.commands.dispatch(source, "core:focus-next");
-    expect(destination.hasFocus()).toBe(true);
+    assert.equal(destination.hasFocus(), true);
     await lumine.commands.dispatch(destination, "core:focus-next");
-    expect(remote.hasFocus()).toBe(true);
+    assert.equal(remote.hasFocus(), true);
     await lumine.commands.dispatch(remote, "core:focus-next");
-    expect(document.activeElement).toBe(dialog.cancelButton);
+    assert.equal(document.activeElement, dialog.cancelButton);
     await lumine.commands.dispatch(dialog.cancelButton, "core:focus-next");
-    expect(source.hasFocus()).toBe(true);
+    assert.equal(source.hasFocus(), true);
     await lumine.commands.dispatch(source, "core:focus-previous");
-    expect(document.activeElement).toBe(dialog.cancelButton);
+    assert.equal(document.activeElement, dialog.cancelButton);
     dialog.cancel();
-    expect(await promise).toBeNull();
+    assert.equal(await promise, null);
   });
 
-  it("keeps fields after a failed operation and retries only when submitted again", async () => {
+  it("keeps fields after a failed operation and retries only when submitted again", async (t) => {
     const directoryPath = path.join(temporaryDirectory, "retry");
     const repository = {};
-    const initialize = spyOn(lumine.repositories, "initialize").and.rejectWith(
-      new Error("Permission denied"),
+    const initializeFailure = new Error("Permission denied");
+    const initialize = t.mock.method(lumine.repositories, "initialize", () =>
+      Promise.reject(initializeFailure),
     );
     const { promise, dialog } = await openDialog("initialize", { directoryPath });
     await dialog.submit();
-    expect(initialize.calls.count()).toBe(1);
-    expect(lumine.project.contains(directoryPath)).toBe(false);
-    expect(dialog.closed).toBe(false);
-    expect(dialog.fields.destinationPath.getText()).toBe(directoryPath);
-    expect(dialog.fields.destinationPath.isReadOnly()).toBe(false);
-    expect(dialog.status.textContent).toContain("Permission denied");
-    expect(dialog.submitButton.disabled).toBe(false);
-    initialize.and.resolveTo(repository);
+    assert.equal(initialize.mock.callCount(), 1);
+    assert.equal(lumine.project.contains(directoryPath), false);
+    assert.equal(dialog.closed, false);
+    assert.equal(dialog.fields.destinationPath.getText(), directoryPath);
+    assert.equal(dialog.fields.destinationPath.isReadOnly(), false);
+    assert.ok(dialog.status.textContent.includes("Permission denied"));
+    assert.equal(dialog.submitButton.disabled, false);
+    const mockResult = repository;
+    initialize.mock.mockImplementation(async () => mockResult);
     await dialog.submit();
-    expect(await promise).toBe(repository);
-    expect(initialize.calls.count()).toBe(2);
-    expect(lumine.project.contains(directoryPath)).toBe(true);
+    assert.equal(await promise, repository);
+    assert.equal(initialize.mock.callCount(), 2);
+    assert.equal(lumine.project.contains(directoryPath), true);
   });
 
   for (const outcome of ["partial", "unknown"]) {
-    it(`blocks replay after a non-retriable ${outcome} outcome`, async () => {
+    it(`blocks replay after a non-retriable ${outcome} outcome`, async (t) => {
       const error = Object.assign(new Error("Refresh and inspect the repository"), {
         outcome,
         retriable: false,
       });
-      const clone = spyOn(lumine.repositories, "clone").and.rejectWith(error);
+      const cloneFailure = error;
+      const clone = t.mock.method(lumine.repositories, "clone", () => Promise.reject(cloneFailure));
       const destinationPath = path.join(temporaryDirectory, "incomplete");
       const sourceURL = "https://example.invalid/project.git";
       const { promise, dialog } = await openDialog("clone", {
@@ -208,36 +215,35 @@ describe("Git Center repository creation", () => {
       });
       await dialog.submit();
       await dialog.submit();
-      expect(clone.calls.count()).toBe(1);
-      expect(dialog.submitButton.disabled).toBe(true);
-      expect(dialog.fields.sourceURL.getText()).toBe(sourceURL);
-      expect(dialog.fields.destinationPath.getText()).toBe(destinationPath);
-      expect(dialog.fields.remoteName.getText()).toBe("upstream");
-      expect(lumine.project.contains(destinationPath)).toBe(false);
-      expect(dialog.status.textContent).toContain("Inspect the repository state");
+      assert.equal(clone.mock.callCount(), 1);
+      assert.equal(dialog.submitButton.disabled, true);
+      assert.equal(dialog.fields.sourceURL.getText(), sourceURL);
+      assert.equal(dialog.fields.destinationPath.getText(), destinationPath);
+      assert.equal(dialog.fields.remoteName.getText(), "upstream");
+      assert.equal(lumine.project.contains(destinationPath), false);
+      assert.ok(dialog.status.textContent.includes("Inspect the repository state"));
       dialog.cancel();
-      expect(await promise).toBeNull();
+      assert.equal(await promise, null);
     });
   }
 
-  it("shares a pending operation and ignores duplicate submission", async () => {
+  it("shares a pending operation and ignores duplicate submission", async (t) => {
     let complete;
-    const initialize = spyOn(lumine.repositories, "initialize").and.returnValue(
-      new Promise((resolve) => (complete = resolve)),
-    );
+    const initializeResult = new Promise((resolve) => (complete = resolve));
+    const initialize = t.mock.method(lumine.repositories, "initialize", () => initializeResult);
     const directoryPath = path.join(temporaryDirectory, "pending");
     const { promise, dialog } = await openDialog("initialize", { directoryPath });
     const submitted = dialog.submit();
     await dialog.submit();
     const duplicate = main.openRepositoryDialog("clone", { directoryPath });
-    expect(duplicate).toBe(promise);
-    expect(initialize.calls.count()).toBe(1);
-    expect(dialog.cancelButton.disabled).toBe(true);
-    expect(lumine.project.contains(directoryPath)).toBe(false);
+    assert.equal(duplicate, promise);
+    assert.equal(initialize.mock.callCount(), 1);
+    assert.equal(dialog.cancelButton.disabled, true);
+    assert.equal(lumine.project.contains(directoryPath), false);
     const repository = {};
     complete(repository);
     await submitted;
-    expect(await promise).toBe(repository);
-    expect(lumine.project.contains(directoryPath)).toBe(true);
+    assert.equal(await promise, repository);
+    assert.equal(lumine.project.contains(directoryPath), true);
   });
 });
