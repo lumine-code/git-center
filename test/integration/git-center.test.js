@@ -1,4 +1,4 @@
-const { describe, it, beforeEach, afterEach } = require("node:test");
+const { describe, it, beforeEach, afterEach, after } = require("node:test");
 const assert = require("node:assert/strict");
 const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
@@ -16,9 +16,20 @@ const {
 } = require("../../lib/status-summary");
 const { buildRepositoryItems, headUpstream } = require("../../lib/helpers");
 
+const temporary = fs.realpathSync.native(os.tmpdir());
+const fixtureRoot = fs.mkdtempSync(path.join(temporary, "git-center-"));
+
 function makeWorkdir(prefix) {
-  return fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  return fs.mkdtempSync(path.join(fixtureRoot, prefix));
 }
+
+// Linked worktrees and remotes stay available until the last editor reset
+// has released their watchers. Only remove the directory this suite created.
+after(async () => {
+  assert.equal(path.dirname(fixtureRoot), temporary);
+  assert.equal(fs.lstatSync(fixtureRoot).isSymbolicLink(), false);
+  await fs.promises.rm(fixtureRoot, { recursive: true, maxRetries: 5, retryDelay: 100 });
+});
 
 // Minimal stand-ins for the fields `summarizeStatus` reads, so the counting
 // rules can be exercised without driving Git to produce each state.
