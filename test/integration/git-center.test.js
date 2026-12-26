@@ -647,7 +647,7 @@ describe("git-center", () => {
     assert.equal(selectListHost.isVisible(), false);
   });
 
-  it("shows a loading status while the update item scans repositories", async (t) => {
+  it("keeps the previous page but suspends its actions during a long rescan", async (t) => {
     let finishScan;
     t.mock.method(lumine.repositories, "setProjectRoots", () => {});
     const scanProjectRootsResult = new Promise((resolve) => (finishScan = resolve));
@@ -665,7 +665,10 @@ describe("git-center", () => {
     const repositoryListView = mainModule.getRepositoryListView();
     await repositoryListView.toggle();
     const selectList = repositoryListView.selectList;
-    t.mock.method(selectList, "getScrollTop", () => 41);
+    const items = selectList.getItems();
+    await selectList.selectItemById(items[1].id);
+    const selected = selectList.getSelectedItem();
+    const before = selectList.getElement().querySelectorAll(".list-group li").length;
 
     assert.equal(
       selectList.getItems().some((item) => item.update),
@@ -675,11 +678,12 @@ describe("git-center", () => {
     await conditionPromise(() => scan.mock.callCount() > 0);
     assert.ok(scan.mock.callCount() > 0);
     assert.equal(repositoryListView.selectListHost.isVisible(), true);
-    await selectList.update({});
+    await conditionPromise(() => selectList.getLoadingState());
     assert.equal(selectList.getLoadingState().message, "Loading repositories…");
-    assert.deepEqual(selectList.getItems(), []);
-    assert.equal(selectList.getElement().querySelectorAll(".list-group li").length, 0);
-    assert.equal(repositoryListView.rescanScrollTop, 41);
+    assert.deepEqual(selectList.getItems(), items);
+    assert.equal(selectList.getSelectedItem(), selected);
+    assert.equal(selectList.getElement().querySelectorAll(".list-group li").length, before);
+    assert.equal(selectList.canConfirm(), false);
 
     finishScan([]);
     await rescanFinished;
@@ -688,31 +692,34 @@ describe("git-center", () => {
     await Promise.resolve();
     assert.equal(selectList.getLoadingState(), null);
     assert.ok(selectList.getItems().length > 0);
-    assert.equal(repositoryListView.rescanScrollTop, null);
+    assert.equal(selectList.canConfirm(), true);
   });
 
   it("refreshes an open repository picker without moving its scroll position", async (t) => {
     const repositoryListView = mainModule.getRepositoryListView();
     await repositoryListView.toggle();
     const selectList = repositoryListView.selectList;
-    t.mock.method(selectList, "getScrollTop", () => 37);
     const setScrollTop = t.mock.method(selectList, "setScrollTop", () => {});
-    t.mock.method(repositoryListView, "requestRefresh");
+    const setSections = t.mock.method(selectList, "setSections");
+    const item = selectList.getItems().find((entry) => entry.repository === repoA.repository);
+    const row = Array.from(selectList.getElement().querySelectorAll(".list-group li")).find(
+      (element) => element.textContent.includes(item.repoName),
+    );
 
     fs.writeFileSync(path.join(repoA.workingDirectory, "new.txt"), "new\n");
     await repoA.repository.refreshStatusSnapshot();
-    assert.ok(repositoryListView.requestRefresh.mock.callCount() > 0);
-    await repositoryListView.requestRefresh.mock.calls.at(-1).result;
-
-    const item = selectList.getItems().find((entry) => entry.repository === repoA.repository);
+    await conditionPromise(() => item.status?.added === 1);
     assert.equal(item.status.added, 1);
-    globalThis.assertCalledWith(setScrollTop, 37);
+    assert.equal(row.querySelector(".status-added").textContent, "+1");
+    assert.equal(selectList.getElement().contains(row), true);
+    assert.equal(setSections.mock.callCount(), 0);
+    assert.equal(setScrollTop.mock.callCount(), 0);
 
     repositoryListView.hide();
-    repositoryListView.requestRefresh.mock.resetCalls();
+    const scheduled = t.mock.method(repositoryListView, "scheduleStatusUpdate");
     fs.writeFileSync(path.join(repoA.workingDirectory, "another.txt"), "another\n");
     await repoA.repository.refreshStatusSnapshot();
-    assert.equal(repositoryListView.requestRefresh.mock.callCount(), 0);
+    assert.equal(scheduled.mock.callCount(), 0);
   });
 
   it("coalesces a burst of repository-list refresh requests", async (t) => {
