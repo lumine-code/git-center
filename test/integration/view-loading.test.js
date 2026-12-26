@@ -1,12 +1,6 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { isDeepStrictEqual } = require("node:util");
-function deferred() {
-  let resolve;
-  const promise = new Promise((accept) => (resolve = accept));
-  return { promise, resolve };
-}
-
 function picker(toggle) {
   return {
     toggle,
@@ -76,7 +70,7 @@ describe("Git Center native views", () => {
 
   it("constructs one picker for concurrent requests", async (t) => {
     const window = fakeWindow();
-    const importing = deferred();
+    const importing = Promise.withResolvers();
     const toggle = t.mock.fn();
     const View = t.mock.fn(function () {
       return picker(toggle);
@@ -94,7 +88,7 @@ describe("Git Center native views", () => {
   for (const retire of ["window", "package"]) {
     it(`does not create or toggle a picker after its ${retire} closes during import`, async (t) => {
       const window = fakeWindow();
-      const importing = deferred();
+      const importing = Promise.withResolvers();
       const View = t.mock.fn();
       t.mock.method(main, "loadViews", () => importing.promise);
       const pending = main.togglePicker(window, "branchListView");
@@ -107,8 +101,8 @@ describe("Git Center native views", () => {
   }
 
   it("does not add status tiles after their service edge is disposed during import", async (t) => {
-    const importing = deferred();
-    const started = deferred();
+    const importing = Promise.withResolvers();
+    const started = Promise.withResolvers();
     const View = t.mock.fn();
     t.mock.method(main, "loadViews", () => {
       started.resolve();
