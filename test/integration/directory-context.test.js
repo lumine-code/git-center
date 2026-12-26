@@ -20,18 +20,10 @@ describe("Git Center repository directory context", () => {
       documentItem: { getPath: () => filePath },
     };
     t.mock.method(lumine.workspace, "resolveCommandContext", () => commandContext);
-    stat = t.mock.method(
-      fs,
-      "stat",
-      ((value) => () => {
-        return Promise.resolve(value);
-      })({ isDirectory: () => false }),
-    );
+    stat = t.mock.method(fs, "stat", globalThis.mockResult.resolve({ isDirectory: () => false }));
     treeSelection = {
       getSelectionSnapshot: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })({
+        globalThis.mockResult.value({
           entries: [{ path: path.join(root, "selected"), kind: "directory" }],
         }),
       ),

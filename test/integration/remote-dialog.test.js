@@ -25,9 +25,9 @@ describe("Git Center remote configuration", () => {
       isDestroyed: () => false,
       getOperations: () => operations,
       readRemotes: t.mock.fn(
-        ((value) => () => {
-          return Promise.resolve(value);
-        })([{ name: "upstream", fetchUrl: "https://example.org/repo.git" }]),
+        globalThis.mockResult.resolve([
+          { name: "upstream", fetchUrl: "https://example.org/repo.git" },
+        ]),
       ),
     };
   });

@@ -182,11 +182,7 @@ describe("git-center status summary", () => {
 describe("git-center repository switch items", () => {
   function stubRepository(t, name, snapshot) {
     return {
-      ensureStatusSnapshot: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })(Promise.resolve(snapshot)),
-      ),
+      ensureStatusSnapshot: t.mock.fn(globalThis.mockResult.value(Promise.resolve(snapshot))),
       ensureRefsSnapshot: t.mock.fn(),
       getStatusSnapshot: () => snapshot,
       getRefsSnapshot: t.mock.fn(),
@@ -375,9 +371,10 @@ describe("git-center", () => {
         upstream: current,
       }),
       getRefsSnapshot: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })({ initialized: true, branches: [{ isHead: true, upstream: previous }] }),
+        globalThis.mockResult.value({
+          initialized: true,
+          branches: [{ isHead: true, upstream: previous }],
+        }),
       ),
     };
     assert.equal(headUpstream(repository, { preferStatus: true }), current);

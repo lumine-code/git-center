@@ -41,25 +41,12 @@ describe("picker snapshot boundaries", () => {
     const old = Promise.withResolvers();
     const update = Promise.withResolvers();
     const list = {
-      getScrollTop: t.mock.fn(
-        (
-          (values) => () =>
-            values.shift()
-        )([10, 40, 90]),
-      ),
+      getScrollTop: t.mock.fn(globalThis.mockResult.sequence([10, 40, 90])),
       setScrollTop: t.mock.fn(),
       reload: t.mock.fn(
-        (
-          (values) => () =>
-            values.shift()
-        )([old.promise, Promise.resolve(), Promise.resolve()]),
+        globalThis.mockResult.sequence([old.promise, Promise.resolve(), Promise.resolve()]),
       ),
-      update: t.mock.fn(
-        (
-          (values) => () =>
-            values.shift()
-        )([Promise.resolve(), update.promise]),
-      ),
+      update: t.mock.fn(globalThis.mockResult.sequence([Promise.resolve(), update.promise])),
     };
     const host = { getModel: () => list, isVisible: () => true };
     const opening = new Disposable(() => {});
@@ -92,11 +79,7 @@ describe("picker snapshot boundaries", () => {
       }),
     };
     view.textDialog = { show: t.mock.fn() };
-    repository.ensureRefsSnapshot = t.mock.fn(
-      ((value) => () => {
-        return Promise.resolve(value);
-      })(loaded),
-    );
+    repository.ensureRefsSnapshot = t.mock.fn(() => Promise.resolve(loaded));
     const opening = view.showCreateDialog(repository);
     repository.state.refs = { ...loaded, generation: 2, head: { name: "newer" } };
     finish(loaded);
@@ -112,11 +95,7 @@ describe("picker snapshot boundaries", () => {
   it("ensures refs only when the create dialog has no picker refresh to share", async (t) => {
     const WorktreeListView = require("../../lib/worktree-list-view");
     const repository = fakeRepository(t);
-    repository.ensureRefsSnapshot = t.mock.fn(
-      ((value) => () => {
-        return Promise.resolve(value);
-      })(repository.state.refs),
-    );
+    repository.ensureRefsSnapshot = t.mock.fn(globalThis.mockResult.resolve(repository.state.refs));
     const view = Object.create(WorktreeListView.prototype);
     view.textDialog = { show: t.mock.fn() };
     await view.showCreateDialog(repository);
@@ -159,9 +138,7 @@ describe("picker snapshot boundaries", () => {
       view.selectListHost = { isVisible: () => true };
       view[refresh] = t.mock.fn(async () => {});
       view[build] = t.mock.fn(
-        ((value) => () => {
-          return value;
-        })(load === "loadBranchItems" ? [[], [], []] : []),
+        globalThis.mockResult.value(load === "loadBranchItems" ? [[], [], []] : []),
       );
       view.observeActiveRepository();
       try {
