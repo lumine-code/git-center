@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const path = require("path");
 const { Disposable } = require("lumine");
 const DialogSource = require(
-  path.resolve(path.dirname(require.resolve("lumine")), "..", "src", "dialog-source"),
+  path.resolve(path.dirname(require.resolve("lumine")), "..", "src", "ui/dialogs/dialog-source"),
 );
 
 function fakeRepository(t) {
