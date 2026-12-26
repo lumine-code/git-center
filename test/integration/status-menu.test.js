@@ -52,15 +52,12 @@ describe("Git Center status action menus", () => {
     element.dispatchEvent(new MouseEvent("auxclick", { button: 1 }));
     element.dispatchEvent(new WheelEvent("wheel", { deltaY: 120, cancelable: true }));
     element.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, cancelable: true }));
-    assert.deepEqual(
-      dispatch.mock.calls.map((call) => call.arguments),
-      [
-        [element, "git-center:select-repository"],
-        [element, "git-center:toggle-lock"],
-        [element, "git-center:next-repository"],
-        [element, "git-center:previous-repository"],
-      ],
-    );
+    assert.deepEqual(globalThis.callArgs(dispatch), [
+      [element, "git-center:select-repository"],
+      [element, "git-center:toggle-lock"],
+      [element, "git-center:next-repository"],
+      [element, "git-center:previous-repository"],
+    ]);
   });
   it("disposes both menu definitions and retained tile listeners", async (t) => {
     const element = main.repositoryStatusView.element;

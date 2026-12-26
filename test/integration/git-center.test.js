@@ -1,6 +1,5 @@
 const { describe, it, beforeEach, afterEach, after } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -196,7 +195,7 @@ describe("git-center repository switch items", () => {
     };
   }
 
-  it("loads only status and builds one row for regular, detached, and unborn heads", async (t) => {
+  it("loads only status and builds one row for regular, detached, and unborn heads", (t) => {
     const regular = stubRepository(t, "regular", statusSnapshot([]));
     regular.getStatusSnapshot = () => ({
       ...statusSnapshot([]),
@@ -360,7 +359,7 @@ describe("git-center", () => {
       assert.equal(view.branchLabel.textContent, "main");
       assert.equal(refsInterest.mock.callCount(), 0);
       assert.equal(refsRead.mock.callCount(), 0);
-      assert.ok(repoA.repository.refsSnapshotSubscriberCount === 0);
+      assert.equal(repoA.repository.refsSnapshotSubscriberCount, 0);
     } finally {
       view.destroy();
     }
@@ -395,8 +394,8 @@ describe("git-center", () => {
     const repositoryView = mainModule.repositoryStatusView;
     const branchView = mainModule.branchStatusView;
     const titleFor = (element) =>
-      add.mock.calls
-        .map((call) => call.arguments)
+      globalThis
+        .callArgs(add)
         .filter(([target]) => target === element)
         .at(-1)[1].title;
     repositoryView.update();
@@ -682,7 +681,7 @@ describe("git-center", () => {
     await selectList.update({});
     assert.equal(selectList.getLoadingState().message, "Loading repositories…");
     assert.deepEqual(selectList.getItems(), []);
-    assert.ok(selectList.getElement().querySelectorAll(".list-group li").length === 0);
+    assert.equal(selectList.getElement().querySelectorAll(".list-group li").length, 0);
     assert.equal(repositoryListView.rescanScrollTop, 41);
 
     finishScan([]);
@@ -710,7 +709,7 @@ describe("git-center", () => {
 
     const item = selectList.getItems().find((entry) => entry.repository === repoA.repository);
     assert.equal(item.status.added, 1);
-    assert.ok(setScrollTop.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [37])));
+    globalThis.assertCalledWith(setScrollTop, 37);
 
     repositoryListView.hide();
     repositoryListView.requestRefresh.mock.resetCalls();
@@ -907,7 +906,7 @@ describe("git-center", () => {
       true,
     );
     await view.toggle();
-    assert.ok(repoA.repository.refsSnapshotSubscriberCount === 0);
+    assert.equal(repoA.repository.refsSnapshotSubscriberCount, 0);
     refresh.mock.resetCalls();
     await externalGit(["branch", "created-after-close"], repoA.workingDirectory);
     assert.equal(refresh.mock.callCount(), 0);
@@ -936,7 +935,7 @@ describe("git-center", () => {
       true,
     );
     await view.toggle();
-    assert.ok(repoA.repository.refsSnapshotSubscriberCount === 0);
+    assert.equal(repoA.repository.refsSnapshotSubscriberCount, 0);
     refresh.mock.resetCalls();
     await externalGit(["worktree", "remove", worktree], repoA.workingDirectory);
     assert.equal(refresh.mock.callCount(), 0);
@@ -1022,27 +1021,14 @@ describe("git-center", () => {
 
     await selectList.selectItemById("remote:origin/remote-only");
     await selectList.confirmSelection();
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        operations.checkout.mock.calls,
-        [
-          "remote-only",
-          {
-            createNew: true,
-            track: true,
-            startPoint: "origin/remote-only",
-          },
-        ],
-      ),
-    );
+    globalThis.assertCalledWith(operations.checkout, "remote-only", {
+      createNew: true,
+      track: true,
+      startPoint: "origin/remote-only",
+    });
 
     branchListView.confirmCheckoutItem(refs.find((item) => item.kind === "tag"));
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        operations.checkout.mock.calls,
-        ["refs/tags/v1.0.0", { detach: true }],
-      ),
-    );
+    globalThis.assertCalledWith(operations.checkout, "refs/tags/v1.0.0", { detach: true });
   });
 
   it("refreshes an open branch picker without moving its scroll position", async (t) => {
@@ -1062,7 +1048,7 @@ describe("git-center", () => {
       selectList.getItems().some((item) => item.branch === "feature"),
       true,
     );
-    assert.ok(setScrollTop.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [53])));
+    globalThis.assertCalledWith(setScrollTop, 53);
   });
 
   it("awaits one kept-open checkout and refreshes the current branch before another choice", async (t) => {
@@ -1200,7 +1186,7 @@ describe("git-center", () => {
     const snapshot = repoA.repository.getStatusSnapshot();
     assert.equal(snapshot.upstream.name, "origin/main");
     assert.equal(snapshot.upstream.ahead, 1);
-    assert.ok(snapshot.upstream.behind === 0);
+    assert.equal(snapshot.upstream.behind, 0);
 
     const branchView = mainModule.branchStatusView;
     branchView.update();
@@ -1254,8 +1240,8 @@ describe("git-center", () => {
       .getRefsSnapshot()
       .branches.find((branch) => branch.isHead).upstream;
     assert.equal(repoA.repository.getRefsSnapshot(), previousRefs);
-    assert.ok((snapshot.upstream && snapshot.upstream.ahead) === 0);
-    assert.ok((snapshot.upstream && snapshot.upstream.behind) === 0);
+    assert.equal(snapshot.upstream && snapshot.upstream.ahead, 0);
+    assert.equal(snapshot.upstream && snapshot.upstream.behind, 0);
     assert.equal(snapshot.upstream.gone, true);
     assert.equal(refsUpstream.gone, false);
 
@@ -1302,25 +1288,16 @@ describe("git-center", () => {
 
     // Stepping off "no active repository" must not skip past the far end.
     repositoryView.cycleRepository(-1);
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        lumine.repositories.setActiveRepository.mock.calls,
-        [
-          sorted[sorted.length - 1],
-          {
-            pin: false,
-          },
-        ],
-      ),
+    globalThis.assertCalledWith(
+      lumine.repositories.setActiveRepository,
+      sorted[sorted.length - 1],
+      {
+        pin: false,
+      },
     );
 
     repositoryView.cycleRepository(1);
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        lumine.repositories.setActiveRepository.mock.calls,
-        [sorted[0], { pin: false }],
-      ),
-    );
+    globalThis.assertCalledWith(lumine.repositories.setActiveRepository, sorted[0], { pin: false });
   });
 
   it("leaves branch actions on one line and shows commit details below refs", async () => {
@@ -1356,12 +1333,7 @@ describe("git-center", () => {
     assert.equal(nameInputDialog.getPlaceholderText(), "");
     nameInputDialog.getQueryEditor().setText("new-branch");
     await lumine.commands.dispatch(nameInputDialog.getElement(), "core:confirm");
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        operations.checkout.mock.calls,
-        ["new-branch", { createNew: true }],
-      ),
-    );
+    globalThis.assertCalledWith(operations.checkout, "new-branch", { createNew: true });
 
     await branchListView.showReferenceList("create-from", repoA.repository);
     assert.equal(branchListView.referenceList.supportsKeepOpen(), false);
@@ -1376,18 +1348,10 @@ describe("git-center", () => {
     await branchListView.referenceList.confirmSelection();
     nameInputDialog.getQueryEditor().setText("from-main");
     await lumine.commands.dispatch(nameInputDialog.getElement(), "core:confirm");
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        operations.checkout.mock.calls,
-        [
-          "from-main",
-          {
-            createNew: true,
-            startPoint: "main",
-          },
-        ],
-      ),
-    );
+    globalThis.assertCalledWith(operations.checkout, "from-main", {
+      createNew: true,
+      startPoint: "main",
+    });
 
     await branchListView.showReferenceList("detach", repoA.repository);
     assert.equal(branchListView.referenceList.supportsKeepOpen(), true);
@@ -1396,12 +1360,7 @@ describe("git-center", () => {
       .find((item) => item.reference === "main");
     await branchListView.referenceList.selectItemById(detachedMain.id);
     await branchListView.referenceList.confirmSelection();
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        operations.checkout.mock.calls,
-        ["main", { detach: true }],
-      ),
-    );
+    globalThis.assertCalledWith(operations.checkout, "main", { detach: true });
   });
 
   describe("worktrees", () => {
@@ -1513,23 +1472,17 @@ describe("git-center", () => {
       const worktree = selectList.getItems().find((item) => item.path === worktreePath);
       await selectList.selectItem(worktree);
       await selectList.runAction("git-center:open-worktree-in-this-window", { source: "spec" });
-      assert.deepEqual(
-        confirm.mock.calls.map((call) => call.arguments),
-        [[worktree]],
-      );
+      assert.deepEqual(globalThis.callArgs(confirm), [[worktree]]);
 
       const create = selectList.getItems().find((item) => item.action === "create");
       await selectList.selectItem(create);
       await selectList.runAction("git-center:create-worktree", { source: "spec" });
-      assert.deepEqual(
-        perform.mock.calls.map((call) => call.arguments),
-        [["create"]],
-      );
+      assert.deepEqual(globalThis.callArgs(perform), [["create"]]);
 
       const prune = selectList.getItems().find((item) => item.action === "prune");
       await selectList.selectItem(prune);
       await selectList.runAction("git-center:prune-worktrees", { source: "spec" });
-      assert.ok(perform.mock.calls.some((call) => isDeepStrictEqual(call.arguments, ["prune"])));
+      globalThis.assertCalledWith(perform, "prune");
       assert.equal(perform.mock.callCount(), 2);
     });
 
@@ -1565,33 +1518,16 @@ describe("git-center", () => {
 
       await worktreeListView.selectList.selectItemById(item.id);
       await worktreeListView.selectList.confirmSelection();
-      assert.ok(
-        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-          lumine.project.setState.mock.calls,
-          [[worktreePath]],
-        ),
-      );
+      globalThis.assertCalledWith(lumine.project.setState, [worktreePath]);
 
       worktreeListView.openSelected(item, "add");
-      assert.ok(
-        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-          lumine.project.addPaths.mock.calls,
-          [[worktreePath], { mustExist: true }],
-        ),
-      );
+      globalThis.assertCalledWith(lumine.project.addPaths, [worktreePath], { mustExist: true });
 
       worktreeListView.openSelected(item, "new-window");
-      assert.ok(
-        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-          lumine.application.openWindow.mock.calls,
-          [
-            {
-              pathsToOpen: [worktreePath],
-              newWindow: true,
-            },
-          ],
-        ),
-      );
+      globalThis.assertCalledWith(lumine.application.openWindow, {
+        pathsToOpen: [worktreePath],
+        newWindow: true,
+      });
     });
 
     it("locks, unlocks, and removes a worktree through the item actions", async () => {

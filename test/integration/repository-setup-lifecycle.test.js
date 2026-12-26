@@ -33,7 +33,7 @@ describe("Git Center repository setup lifetime", () => {
     assert.equal(await promise, null);
     assert.equal(initialize.mock.callCount(), 0);
     assert.equal(lumine.project.contains(directoryPath), false);
-    assert.ok(main.repositorySetupRequests.size === 0);
+    assert.equal(main.repositorySetupRequests.size, 0);
     assert.equal(dialog.closed, true);
   });
 
@@ -118,7 +118,7 @@ describe("Git Center repository setup lifetime", () => {
     finishImport(Runtime);
     await flushMicrotasks();
     assert.equal(Runtime.mock.callCount(), 0);
-    assert.ok(main.repositorySetupRequests.size === 0);
+    assert.equal(main.repositorySetupRequests.size, 0);
   });
 
   it("retires a service reference when its activation ends", async (t) => {
@@ -203,6 +203,6 @@ describe("Git Center repository setup lifetime", () => {
     await lumine.workspace.attachWindow(extra);
     assert.equal(await second.promise, null);
     assert.equal(second.dialog.closed, true);
-    assert.ok(main.repositorySetupRequests.size === 0);
+    assert.equal(main.repositorySetupRequests.size, 0);
   });
 });

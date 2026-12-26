@@ -46,15 +46,15 @@ describe("git-center full-scan status service lifetime", () => {
     first.provider.dispose();
     assert.equal(tiles(first.bar).length, 2);
     second.provider.dispose();
-    assert.ok(tiles(first.bar).length === 0);
+    assert.equal(tiles(first.bar).length, 0);
   });
   it("retires every manually connected provider on package deactivation", async () => {
     const first = provide(),
       second = provide();
     await Promise.all([ready(first.bar), ready(second.bar)]);
     await lumine.packages.deactivatePackage("git-center");
-    assert.ok(tiles(first.bar).length === 0);
-    assert.ok(tiles(second.bar).length === 0);
+    assert.equal(tiles(first.bar).length, 0);
+    assert.equal(tiles(second.bar).length, 0);
   });
   it("keeps a later activation's exact same-payload tile alive when the old provider is withdrawn", async () => {
     const old = provide();
@@ -66,7 +66,7 @@ describe("git-center full-scan status service lifetime", () => {
     old.provider.dispose();
     assert.equal(tiles(current.bar).length, 2);
     current.provider.dispose();
-    assert.ok(tiles(current.bar).length === 0);
+    assert.equal(tiles(current.bar).length, 0);
   });
 
   it("cleans staged views when tile creation reenters package deactivation", async (t) => {
@@ -82,7 +82,7 @@ describe("git-center full-scan status service lifetime", () => {
     });
     const lease = main.consumeStatusBar(windowService(bar));
     await ready(bar);
-    assert.ok(tiles(bar).length === 0);
+    assert.equal(tiles(bar).length, 0);
     assert.deepEqual(lumine.tooltips.findTooltips(staged), []);
     lease.dispose();
   });

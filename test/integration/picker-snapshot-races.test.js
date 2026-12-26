@@ -68,20 +68,14 @@ describe("picker snapshot boundaries", () => {
     old.resolve();
     await older;
     assert.equal(list.update.mock.callCount(), 1);
-    assert.deepEqual(
-      list.setScrollTop.mock.calls.map((call) => call.arguments),
-      [[40]],
-    );
+    assert.deepEqual(globalThis.callArgs(list.setScrollTop), [[40]]);
     const closing = reloadPicker(host, opening);
     await Promise.resolve();
     assert.equal(list.update.mock.callCount(), 2);
     opening.dispose();
     update.resolve();
     await closing;
-    assert.deepEqual(
-      list.setScrollTop.mock.calls.map((call) => call.arguments),
-      [[40]],
-    );
+    assert.deepEqual(globalThis.callArgs(list.setScrollTop), [[40]]);
   });
 
   it("shares the worktree picker's refresh and uses a newer published HEAD for its create dialog", async (t) => {
@@ -126,10 +120,7 @@ describe("picker snapshot boundaries", () => {
     const view = Object.create(WorktreeListView.prototype);
     view.textDialog = { show: t.mock.fn() };
     await view.showCreateDialog(repository);
-    assert.deepEqual(
-      repository.ensureRefsSnapshot.mock.calls.map((call) => call.arguments),
-      [[]],
-    );
+    assert.deepEqual(globalThis.callArgs(repository.ensureRefsSnapshot), [[]]);
     assert.equal(repository.refreshRefsSnapshot.mock.callCount(), 0);
   });
 

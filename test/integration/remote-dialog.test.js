@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const { CompositeDisposable } = require("lumine");
 const remoteDialog = require("../../lib/remote-dialog");
 
@@ -43,10 +42,9 @@ describe("Git Center remote configuration", () => {
     assert.equal(operations.addRemote.mock.callCount(), 0);
     await form.setValues({ name: "origin", url: "git@example.org:project.git" });
     form.confirm();
-    assert.deepEqual(
-      operations.addRemote.mock.calls.map((call) => call.arguments),
-      [["origin", "git@example.org:project.git"]],
-    );
+    assert.deepEqual(globalThis.callArgs(operations.addRemote), [
+      ["origin", "git@example.org:project.git"],
+    ]);
   });
 
   it("edits the selected remote fetch URL", async () => {
@@ -57,11 +55,7 @@ describe("Git Center remote configuration", () => {
     await form.setValues({ url: "https://example.org/new.git" });
     form.confirm();
     await conditionPromise(() => operations.setRemoteUrl.mock.callCount() === 1);
-    assert.ok(
-      operations.setRemoteUrl.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, ["upstream", "https://example.org/new.git"]),
-      ),
-    );
+    globalThis.assertCalledWith(operations.setRemoteUrl, "upstream", "https://example.org/new.git");
   });
 
   it("leaves removal behind an explicit confirmation", async (t) => {

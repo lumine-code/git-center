@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -77,10 +76,7 @@ describe("Git Center worktree file gestures", () => {
     const choose = t.mock.fn(async () => {});
     leases.add(lumine.packages.serviceHub.provide("launcher", "1.0.0", { open: choose }));
     assert.equal((await click({ altKey: true })).status, "success");
-    assert.deepEqual(
-      choose.mock.calls.map((call) => call.arguments),
-      [[{ path: directory, pane: view.openingPane }]],
-    );
+    assert.deepEqual(globalThis.callArgs(choose), [[{ path: directory, pane: view.openingPane }]]);
   });
 
   for (const modifiers of [{ shiftKey: true }, { ctrlKey: true, shiftKey: true }]) {
@@ -110,10 +106,7 @@ describe("Git Center worktree file gestures", () => {
       } else {
         assert.equal(action.mock.callCount(), 1);
         assert.equal(action.mock.calls.at(-1).arguments[0], "git-center:add-worktree-to-window");
-        assert.deepEqual(
-          add.mock.calls.map((call) => call.arguments),
-          [[[directory], { mustExist: true }]],
-        );
+        assert.deepEqual(globalThis.callArgs(add), [[[directory], { mustExist: true }]]);
         assert.equal(view.selectListHost.isVisible(), false);
       }
     });
@@ -135,14 +128,8 @@ describe("Git Center worktree file gestures", () => {
     await view.selectListHost.show();
     await view.selectList.selectItemById(item.id);
     assert.equal((await click({ altKey: true, shiftKey: true })).status, "success");
-    assert.deepEqual(
-      open.mock.calls.map((call) => call.arguments),
-      [[directory]],
-    );
-    assert.deepEqual(
-      show.mock.calls.map((call) => call.arguments),
-      [[directory]],
-    );
+    assert.deepEqual(globalThis.callArgs(open), [[directory]]);
+    assert.deepEqual(globalThis.callArgs(show), [[directory]]);
     assert.equal(workspaceOpen.mock.callCount(), 0);
   });
 
@@ -178,10 +165,7 @@ describe("Git Center worktree file gestures", () => {
 
     assert.equal(result.status, "success");
     assert.equal(result.command, "git-center:open-worktree-in-new-window");
-    assert.deepEqual(
-      open.mock.calls.map((call) => call.arguments),
-      [[{ pathsToOpen: [directory], newWindow: true }]],
-    );
+    assert.deepEqual(globalThis.callArgs(open), [[{ pathsToOpen: [directory], newWindow: true }]]);
     assert.equal(change.mock.callCount(), 0);
     assert.equal(add.mock.callCount(), 0);
     assert.equal(primary.mock.callCount(), 0);
@@ -277,12 +261,7 @@ describe("Git Center worktree file gestures", () => {
     const stat = t.mock.method(fs, "statSync", () => statSyncResult);
     const open = t.mock.method(external, "openExternal", () => {});
     await view.performFileAction(item, "external");
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        stat.mock.calls,
-        [item.path],
-      ),
-    );
+    globalThis.assertCalledWith(stat, item.path);
     assert.equal(open.mock.callCount(), 0);
   });
 });

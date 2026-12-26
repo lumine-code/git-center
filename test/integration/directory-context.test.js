@@ -62,11 +62,7 @@ describe("Git Center repository directory context", () => {
       throw new Error("Dock items are not documents");
     });
     const context = captureDirectoryContext();
-    assert.ok(
-      lumine.workspace.resolveCommandContext.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [undefined]),
-      ),
-    );
+    globalThis.assertCalledWith(lumine.workspace.resolveCommandContext, undefined);
     assert.equal(context.entries[0].path, filePath);
   });
 
@@ -115,7 +111,7 @@ describe("Git Center repository directory context", () => {
     commandContext.documentItem = { getPath: () => notebookPath };
     commandContext.embeddedEditor = { getPath: () => path.join(root, "cells", "cell.py") };
     assert.deepEqual(await resolveDirectoryCandidates(captureDirectoryContext()), [root]);
-    assert.ok(stat.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [notebookPath])));
+    globalThis.assertCalledWith(stat, notebookPath);
 
     commandContext.documentItem = {};
     commandContext.fileEditor = { getPath: () => notebookPath };
@@ -127,7 +123,7 @@ describe("Git Center repository directory context", () => {
     const mockResult3 = { isDirectory: () => true };
     stat.mock.mockImplementation(async () => mockResult3);
     assert.deepEqual(await resolveDirectoryCandidates(captureDirectoryContext()), [root]);
-    assert.ok(stat.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [root])));
+    globalThis.assertCalledWith(stat, root);
   });
 
   it("uses the parent of a center item's destination that does not exist yet", async () => {

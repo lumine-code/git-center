@@ -28,18 +28,9 @@ describe("Git Center remote actions", () => {
     assert.equal(await pullRemote(repository), true);
     assert.equal(await pushRemote(repository), true);
     assert.equal(await forcePushRemote(repository), true);
-    assert.deepEqual(
-      operations.fetchCurrent.mock.calls.map((call) => call.arguments),
-      [[{}]],
-    );
-    assert.deepEqual(
-      operations.pullCurrent.mock.calls.map((call) => call.arguments),
-      [[{}]],
-    );
-    assert.deepEqual(
-      operations.pushCurrent.mock.calls.map((call) => call.arguments),
-      [[{}], [{ force: true }]],
-    );
+    assert.deepEqual(globalThis.callArgs(operations.fetchCurrent), [[{}]]);
+    assert.deepEqual(globalThis.callArgs(operations.pullCurrent), [[{}]]);
+    assert.deepEqual(globalThis.callArgs(operations.pushCurrent), [[{}], [{ force: true }]]);
   });
 
   it("waits for the core workflow before reporting success", async (t) => {
