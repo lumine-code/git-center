@@ -148,6 +148,30 @@ describe("Git Center repository setup lifetime", () => {
     assert.equal(main.treeViewSelection, null);
   });
 
+  it("uses the surviving tree selection while an earlier consumer handles withdrawal", () => {
+    const { Disposable } = require("lumine");
+    const hub = new lumine.packages.serviceHub.constructor();
+    const earlier = {},
+      current = {};
+    let observed;
+    try {
+      hub.consume(
+        "tree-view.selection",
+        "^1",
+        (service) =>
+          new Disposable(() => {
+            if (service === current) observed = main.treeViewSelection;
+          }),
+      );
+      hub.consume("tree-view.selection", "^1", main.consumeTreeViewSelection.bind(main));
+      hub.provide("tree-view.selection", "1.0.0", earlier);
+      hub.provide("tree-view.selection", "1.0.0", current).dispose();
+      assert.equal(observed, earlier);
+    } finally {
+      hub.clear();
+    }
+  });
+
   it("retains a tree selection provider until all of its consumption leases retire", () => {
     const provider = { getSelectionSnapshot: () => ({ entries: [] }) };
     const first = main.consumeTreeViewSelection(provider);
