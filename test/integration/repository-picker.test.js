@@ -123,3 +123,52 @@ it("preserves the query across overlapping short scans and rejects a replaced re
   assert.equal(use.mock.callCount(), 1);
   assert.equal(use.mock.calls[0].arguments[0], replacement);
 });
+
+it("keeps the first row in place and the query active while repository sources reload", async (t) => {
+  const { view, list, events } = await picker(t, 12);
+  await list.setQuery("repo");
+  await list.updateComponent();
+  const element = list.getElement();
+  const first = () => element.querySelector(".list-group li");
+  const gap = () =>
+    first().getBoundingClientRect().top -
+    element.querySelector(".query-row").getBoundingClientRect().bottom;
+  const before = gap();
+  const row = first();
+  assert.ok(row.offsetHeight > 0);
+  events.emit("onDidStartRescan", { id: 4 });
+  try {
+    await globalThis.conditionPromise(() => element.querySelector(".query-row .source-progress"));
+    assert.ok(first() === row);
+    assert.ok(Math.abs(gap() - before) < 1, "A progress row moved the current results");
+    const spinner = element.querySelector(".query-row .source-progress");
+    assert.equal(spinner.getAttribute("aria-label"), "Loading repositories…");
+    assert.equal(getComputedStyle(spinner).animationDelay, "0.2s");
+    assert.equal(element.querySelector(".message-line.loading"), null);
+    assert.equal(list.canConfirm(), false);
+    assert.equal(list.getQuery(), "repo");
+  } finally {
+    events.emit("onDidFinishRescan", { id: 4 });
+    await view.refreshPromise;
+  }
+  await globalThis.conditionPromise(
+    () => !list.getLoadingState() && !element.querySelector(".query-row .source-progress"),
+  );
+  assert.ok(first() === row);
+  assert.ok(Math.abs(gap() - before) < 1);
+  assert.equal(element.querySelector(".query-row .source-progress"), null);
+  assert.equal(list.canConfirm(), true);
+});
+
+it("releases an unfinished rescan when the picker closes and ignores its late finish", async (t) => {
+  const { view, list, events } = await picker(t, 6);
+  events.emit("onDidStartRescan", { id: 12 });
+  await globalThis.conditionPromise(() => list.getLoadingState());
+  view.hide();
+  await globalThis.conditionPromise(() => !view.selectListHost.isVisible());
+  await view.toggle();
+  await globalThis.conditionPromise(() => !list.isLoading());
+  events.emit("onDidFinishRescan", { id: 12 });
+  assert.equal(list.getLoadingState(), null);
+  assert.equal(list.canConfirm(), true);
+});
