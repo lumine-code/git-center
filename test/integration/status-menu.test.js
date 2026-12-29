@@ -59,12 +59,52 @@ describe("Git Center status action menus", () => {
       [element, "git-center:previous-repository"],
     ]);
   });
+  it("leaves horizontal and previously handled wheels out of the repository gesture", (t) => {
+    const element = main.repositoryStatusView.element;
+    const dispatch = t.mock.method(lumine.commands, "dispatch", () => {});
+    element.dispatchEvent(new WheelEvent("wheel", { deltaY: 20, cancelable: true }));
+    const horizontal = new WheelEvent("wheel", { deltaX: 120, cancelable: true });
+    element.dispatchEvent(horizontal);
+    assert.equal(horizontal.defaultPrevented, false);
+    const handled = new WheelEvent("wheel", { deltaY: -120, cancelable: true });
+    handled.preventDefault();
+    element.dispatchEvent(handled);
+    assert.equal(dispatch.mock.callCount(), 0);
+    element.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, cancelable: true }));
+    assert.deepEqual(globalThis.callArgs(dispatch), [[element, "git-center:next-repository"]]);
+  });
+
+  it("combines line and pixel deltas and cycles at most once per wheel event", (t) => {
+    const element = main.repositoryStatusView.element;
+    const dispatch = t.mock.method(lumine.commands, "dispatch", () => {});
+    const wheel = (deltaY, deltaMode) => {
+      const event = new WheelEvent("wheel", { deltaY, deltaMode, cancelable: true });
+      element.dispatchEvent(event);
+      assert.equal(event.defaultPrevented, true);
+    };
+    wheel(3, WheelEvent.DOM_DELTA_LINE);
+    assert.equal(dispatch.mock.callCount(), 0);
+    wheel(12, WheelEvent.DOM_DELTA_PIXEL);
+    // A small residual movement must not swallow a full step in reverse.
+    wheel(8, WheelEvent.DOM_DELTA_PIXEL);
+    wheel(-1, WheelEvent.DOM_DELTA_PAGE);
+    wheel(12, WheelEvent.DOM_DELTA_LINE);
+    assert.deepEqual(globalThis.callArgs(dispatch), [
+      [element, "git-center:next-repository"],
+      [element, "git-center:previous-repository"],
+      [element, "git-center:next-repository"],
+    ]);
+  });
+
   it("disposes both menu definitions and retained tile listeners", async (t) => {
     const element = main.repositoryStatusView.element;
     await lumine.packages.deactivatePackage("git-center");
     const dispatch = t.mock.method(lumine.commands, "dispatch", () => {});
     element.click();
     element.dispatchEvent(new MouseEvent("auxclick", { button: 1 }));
+    const wheel = new WheelEvent("wheel", { deltaY: 120, cancelable: true });
+    element.dispatchEvent(wheel);
+    assert.equal(wheel.defaultPrevented, false);
     assert.equal(dispatch.mock.callCount(), 0);
     assert.deepEqual(lumine.contextMenu.templateForElement(element), []);
   });
