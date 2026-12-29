@@ -36,33 +36,79 @@ function fakeRepository(t) {
 }
 
 describe("picker snapshot boundaries", () => {
-  it("only lets the latest live picker refresh restore scroll", async (t) => {
-    const { reloadPicker } = require("../../lib/helpers");
+  it("keeps a later wheel position and expanded branch results during a pending reload", async (t) => {
+    const BranchListView = require("../../lib/branch-list-view");
+    const repository = fakeRepository(t);
+    for (let i = 0; i < 320; i++) {
+      repository.state.refs.branches.push({
+        name: "topic-" + i,
+        ref: "refs/heads/topic-" + i,
+      });
+    }
+    t.mock.method(lumine.repositories, "getActiveRepository", () => repository);
+    globalThis.attachToDOM(lumine.workspace.getElement());
+    const view = new BranchListView();
+    const frame = () => new Promise(requestAnimationFrame);
+    const pending = Promise.withResolvers();
+    t.after(async () => {
+      pending.resolve(repository.state.status);
+      await view.destroy();
+    });
+    await view.toggle();
+    const list = view.selectList;
+    const last = list.getItems().at(-2);
+    await list.selectItemById(last.id);
+    await frame();
+    const count = () => list.getElement().querySelectorAll(".list-group li").length;
+    const expanded = count();
+    assert.ok(expanded > 200);
+    list.setScrollTop(800);
+    const initial = list.getScrollTop();
+    t.mock.method(repository, "ensureStatusSnapshot", () => pending.promise);
+    const refresh = view.requestBranchRefresh();
+    list.setScrollTop(1700);
+    const next = list.getScrollTop();
+    assert.ok(next > initial);
+    pending.resolve(repository.state.status);
+    await refresh;
+    await frame();
+    assert.equal(list.getScrollTop(), next);
+    assert.equal(list.getSelectedItem().id, last.id);
+    assert.equal(count(), expanded);
+  });
+
+  it("preserves the live viewport only during the newest picker refresh", async (t) => {
+    const { reloadPicker, pickerSnapshot } = require("../../lib/helpers");
     const old = Promise.withResolvers();
-    const update = Promise.withResolvers();
+    const latest = Promise.withResolvers();
+    const final = Promise.withResolvers();
     const list = {
-      getScrollTop: t.mock.fn(globalThis.mockResult.sequence([10, 40, 90])),
-      setScrollTop: t.mock.fn(),
       reload: t.mock.fn(
-        globalThis.mockResult.sequence([old.promise, Promise.resolve(), Promise.resolve()]),
+        globalThis.mockResult.sequence([old.promise, latest.promise, final.promise]),
       ),
-      update: t.mock.fn(globalThis.mockResult.sequence([Promise.resolve(), update.promise])),
     };
     const host = { getModel: () => list, isVisible: () => true };
     const opening = new Disposable(() => {});
+    const items = [{ id: "main" }];
+    const sections = [{ id: "local", items }];
+    assert.ok(pickerSnapshot(host, items) === items);
     const older = reloadPicker(host, opening);
-    await reloadPicker(host, opening);
+    const newer = reloadPicker(host, opening);
     old.resolve();
     await older;
-    assert.equal(list.update.mock.callCount(), 1);
-    assert.deepEqual(globalThis.callArgs(list.setScrollTop), [[40]]);
+    const itemUpdateOptions = { preserveViewport: true };
+    assert.deepEqual(pickerSnapshot(host, items), { items, itemUpdateOptions });
+    assert.deepEqual(pickerSnapshot(host, { sections }), { sections, itemUpdateOptions });
+    latest.resolve();
+    await newer;
+    assert.ok(pickerSnapshot(host, items) === items);
     const closing = reloadPicker(host, opening);
-    await Promise.resolve();
-    assert.equal(list.update.mock.callCount(), 2);
     opening.dispose();
-    update.resolve();
+    assert.ok(pickerSnapshot(host, items) === items);
+    final.resolve();
     await closing;
-    assert.deepEqual(globalThis.callArgs(list.setScrollTop), [[40]]);
+    await reloadPicker(host, opening);
+    assert.equal(list.reload.mock.callCount(), 3);
   });
 
   it("shares the worktree picker's refresh and uses a newer published HEAD for its create dialog", async (t) => {
@@ -252,7 +298,8 @@ describe("picker snapshot boundaries", () => {
         await model.lastReload;
         const rows = Array.isArray(model.publication)
           ? model.publication
-          : model.publication.sections.flatMap((section) => section.items);
+          : (model.publication.items ??
+            model.publication.sections.flatMap((section) => section.items));
         assert.equal(rows.some(rowMatches), true);
         assert.equal(model.loads, 2);
         assert.equal(repository.refreshRefsSnapshot.mock.callCount(), 1);

@@ -1039,8 +1039,11 @@ describe("git-center", () => {
     const branchListView = mainModule.getBranchListView();
     await branchListView.toggle();
     const selectList = branchListView.selectList;
-    t.mock.method(selectList, "getScrollTop", () => 53);
-    const setScrollTop = t.mock.method(selectList, "setScrollTop", () => {});
+    const port = selectList.getElement().querySelector(".list-group");
+    port.style.cssText = "height:48px;max-height:48px;overflow:auto";
+    await new Promise(requestAnimationFrame);
+    selectList.setScrollTop(53);
+    assert.equal(selectList.getScrollTop(), 53);
     t.mock.method(branchListView, "requestBranchRefresh");
 
     await lumine.repositories.executeGit(["branch", "feature"], repoA.workingDirectory);
@@ -1052,7 +1055,8 @@ describe("git-center", () => {
       selectList.getItems().some((item) => item.branch === "feature"),
       true,
     );
-    globalThis.assertCalledWith(setScrollTop, 53);
+    await new Promise(requestAnimationFrame);
+    assert.equal(selectList.getScrollTop(), 53);
   });
 
   it("awaits one kept-open checkout and refreshes the current branch before another choice", async (t) => {
