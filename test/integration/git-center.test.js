@@ -405,7 +405,7 @@ describe("git-center", () => {
     assert.ok(titleFor(repositoryView.element).includes("Repository locked."));
   });
 
-  it("signals each remote operation once and retains the running status across refreshes", async () => {
+  it("keeps the operation animation and running status across snapshot refreshes", async () => {
     const operations = repoA.repository.getOperations();
     // Current-branch workflows use a real local upstream while the provider
     // below holds their writes, so this exercises routing without a network.
@@ -472,14 +472,22 @@ describe("git-center", () => {
 
         const icon = branchView.branchIcon;
         const style = getComputedStyle(icon, "::before");
-        if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        if (
+          matchMedia("(prefers-reduced-motion: reduce)").matches ||
+          icon.closest(".disable-animations")
+        ) {
           assert.equal(style.animationName, "none");
         } else {
-          assert.match(style.animationName, /^git-center-branch-operation-/);
-          assert.equal(style.animationIterationCount, "1");
-          for (const animation of icon.getAnimations({ subtree: true })) animation.finish();
+          const fetch = operation.animationClass === "animate-rotate";
+          assert.equal(
+            style.animationName,
+            fetch ? "git-center-branch-operation-rotate" : "git-center-branch-operation-pulse",
+          );
+          assert.equal(style.animationIterationCount, "infinite");
+          assert.equal(style.animationDuration, fetch ? "1s" : "1.6s");
         }
-        assert.equal(style.opacity, "1");
+        const motion = icon.getAnimations({ subtree: true });
+        assert.ok(Number(style.opacity) >= 0.39);
         const observer = new MutationObserver(() => {});
         observer.observe(icon, { attributes: true });
         observer.observe(branchView.element, { attributeFilter: ["aria-busy"] });
@@ -488,6 +496,11 @@ describe("git-center", () => {
         const changes = observer.takeRecords();
         observer.disconnect();
         assert.equal(changes.length, 0);
+        const current = icon.getAnimations({ subtree: true });
+        assert.ok(
+          motion.every((animation) => current.includes(animation)),
+          "preserve the animation phase",
+        );
         assert.equal(branchView.element.getAttribute("aria-busy"), "true");
 
         finishOperation();
@@ -496,6 +509,7 @@ describe("git-center", () => {
         assert.equal(branchView.branchIcon.classList.contains("icon-git-branch"), true);
         assert.equal(branchView.branchIcon.classList.contains(operation.iconClass), false);
         assert.equal(branchView.branchIcon.classList.contains(operation.animationClass), false);
+        assert.equal(getComputedStyle(icon, "::before").animationName, "none");
         assert.equal(branchView.element.hasAttribute("aria-busy"), false);
       }
     } finally {

@@ -36,14 +36,13 @@
   }
 }
 
-/* Signal each operation once. Its directional icon and color remain visible
-   while Git waits for the network, without driving more compositor frames. */
+/* Keep the direction visible if the editor pauses motion mid-operation. */
 .git-center-branch-icon:is(.animate-rotate, .animate-up, .animate-down)::before {
   color: var(--text-color-warning);
 }
 
 .git-center-branch-icon.animate-rotate::before {
-  animation: git-center-branch-operation-rotate 600ms ease-in-out;
+  animation: git-center-branch-operation-rotate 1s steps(30) infinite;
 }
 
 @keyframes git-center-branch-operation-rotate {
@@ -52,24 +51,38 @@
   }
 }
 
-.git-center-branch-icon.animate-up::before {
-  animation: git-center-branch-operation-up 400ms ease-out;
+.git-center-branch-icon:is(.animate-up, .animate-down)::before {
+  animation: git-center-branch-operation-pulse 1.6s steps(6) infinite;
 }
 
-@keyframes git-center-branch-operation-up {
-  from {
-    transform: translateY(40%);
-    opacity: 0.4;
+body:is(.is-blurred, :has(.cursors:not(.is-blinking) > .hidden-input:focus))
+  .git-center-branch-icon:is(.animate-rotate, .animate-up, .animate-down)::before {
+  animation-play-state: paused;
+}
+
+.disable-animations
+  .git-center-branch-icon:is(.animate-rotate, .animate-up, .animate-down)::before {
+  animation: none;
+}
+
+@keyframes git-center-branch-operation-pulse {
+  0%,
+  100% {
+    opacity: 1;
   }
-}
-
-.git-center-branch-icon.animate-down::before {
-  animation: git-center-branch-operation-down 400ms ease-out;
-}
-
-@keyframes git-center-branch-operation-down {
-  from {
-    transform: translateY(-40%);
+  12.5%,
+  87.5% {
+    opacity: 0.925;
+  }
+  25%,
+  75% {
+    opacity: 0.7;
+  }
+  37.5%,
+  62.5% {
+    opacity: 0.475;
+  }
+  50% {
     opacity: 0.4;
   }
 }
