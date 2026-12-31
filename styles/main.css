@@ -36,25 +36,14 @@
   }
 }
 
-/* Remote operations reuse the directional motion from Git Panel's former
-   synchronization tile: fetch spins, pull travels down, and push travels up. */
-@keyframes git-center-branch-operation-fade {
-  0% {
-    opacity: 0;
-  }
-  25% {
-    opacity: 1;
-  }
-  85% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
+/* Signal each operation once. Its directional icon and color remain visible
+   while Git waits for the network, without driving more compositor frames. */
+.git-center-branch-icon:is(.animate-rotate, .animate-up, .animate-down)::before {
+  color: var(--text-color-warning);
 }
 
 .git-center-branch-icon.animate-rotate::before {
-  animation: git-center-branch-operation-rotate 1s linear infinite;
+  animation: git-center-branch-operation-rotate 600ms ease-in-out;
 }
 
 @keyframes git-center-branch-operation-rotate {
@@ -64,32 +53,24 @@
 }
 
 .git-center-branch-icon.animate-up::before {
-  animation:
-    git-center-branch-operation-up 800ms ease-out infinite,
-    git-center-branch-operation-fade 800ms ease-out infinite;
+  animation: git-center-branch-operation-up 400ms ease-out;
 }
 
 @keyframes git-center-branch-operation-up {
-  0% {
+  from {
     transform: translateY(40%);
-  }
-  100% {
-    transform: translateY(-20%);
+    opacity: 0.4;
   }
 }
 
 .git-center-branch-icon.animate-down::before {
-  animation:
-    git-center-branch-operation-down 800ms ease-out infinite,
-    git-center-branch-operation-fade 800ms ease-out infinite;
+  animation: git-center-branch-operation-down 400ms ease-out;
 }
 
 @keyframes git-center-branch-operation-down {
-  0% {
-    transform: translateY(-20%);
-  }
-  100% {
-    transform: translateY(40%);
+  from {
+    transform: translateY(-40%);
+    opacity: 0.4;
   }
 }
 
@@ -124,6 +105,5 @@
 @media (prefers-reduced-motion: reduce) {
   .git-center-branch-icon:is(.animate-rotate, .animate-up, .animate-down)::before {
     animation: none;
-    color: var(--text-color-warning);
   }
 }

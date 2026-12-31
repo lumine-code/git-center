@@ -405,7 +405,7 @@ describe("git-center", () => {
     assert.ok(titleFor(repositoryView.element).includes("Repository locked."));
   });
 
-  it("animates the branch tile while remote operations are running", async () => {
+  it("signals each remote operation once and retains the running status across refreshes", async () => {
     const operations = repoA.repository.getOperations();
     // Current-branch workflows use a real local upstream while the provider
     // below holds their writes, so this exercises routing without a network.
@@ -430,6 +430,7 @@ describe("git-center", () => {
       },
     });
     const branchView = mainModule.branchStatusView;
+    globalThis.attachToDOM(branchView.element);
     const cases = [
       {
         animationClass: "animate-rotate",
@@ -467,6 +468,26 @@ describe("git-center", () => {
         assert.equal(branchView.branchIcon.classList.contains("icon-git-branch"), false);
         assert.equal(branchView.branchIcon.classList.contains(operation.iconClass), true);
         assert.equal(branchView.branchIcon.classList.contains(operation.animationClass), true);
+        assert.equal(branchView.element.getAttribute("aria-busy"), "true");
+
+        const icon = branchView.branchIcon;
+        const style = getComputedStyle(icon, "::before");
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          assert.equal(style.animationName, "none");
+        } else {
+          assert.match(style.animationName, /^git-center-branch-operation-/);
+          assert.equal(style.animationIterationCount, "1");
+          for (const animation of icon.getAnimations({ subtree: true })) animation.finish();
+        }
+        assert.equal(style.opacity, "1");
+        const observer = new MutationObserver(() => {});
+        observer.observe(icon, { attributes: true });
+        observer.observe(branchView.element, { attributeFilter: ["aria-busy"] });
+        observer.observe(branchView.branchLabel, { childList: true });
+        branchView.update();
+        const changes = observer.takeRecords();
+        observer.disconnect();
+        assert.equal(changes.length, 0);
         assert.equal(branchView.element.getAttribute("aria-busy"), "true");
 
         finishOperation();
@@ -1116,6 +1137,9 @@ describe("git-center", () => {
     assert.deepEqual(chipTexts(repositoryView.statusLabel), ["+1", "~1", "-1"]);
     assert.equal(chipClass(repositoryView.statusLabel, "+1"), "git-center-count status-added");
     assert.equal(chipClass(repositoryView.statusLabel, "-1"), "git-center-count status-removed");
+    const chip = repositoryView.statusLabel.firstElementChild;
+    repositoryView.update();
+    assert.ok(repositoryView.statusLabel.firstElementChild === chip, "keep unchanged file counts");
     const countStyle = getComputedStyle(repositoryView.statusLabel.firstElementChild);
     assert.equal(countStyle.fontSize, getComputedStyle(repositoryView.nameLabel).fontSize);
 
@@ -1201,6 +1225,11 @@ describe("git-center", () => {
     assert.deepEqual(chipTexts(branchView.divergenceLabel), ["↑1"]);
     const direction = branchView.divergenceLabel.querySelector(".git-center-direction");
     assert.equal(direction.textContent, "↑");
+    branchView.update();
+    assert.ok(
+      direction.parentElement?.parentElement === branchView.divergenceLabel,
+      "keep unchanged upstream counts",
+    );
     globalThis.attachToDOM(branchView.element);
     assert.ok(
       parseFloat(getComputedStyle(direction).fontSize) >
