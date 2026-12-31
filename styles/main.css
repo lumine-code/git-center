@@ -55,7 +55,7 @@
   animation: git-center-branch-operation-pulse 1.6s steps(6) infinite;
 }
 
-body:is(.is-blurred, :has(.cursors:not(.is-blinking) > .hidden-input:focus))
+body:is(.is-blurred, [data-lumine-input-active])
   .git-center-branch-icon:is(.animate-rotate, .animate-up, .animate-down)::before {
   animation-play-state: paused;
 }
