@@ -74,6 +74,32 @@ describe("Git Center status action menus", () => {
     assert.deepEqual(globalThis.callArgs(dispatch), [[element, "git-center:next-repository"]]);
   });
 
+  it("drops partial repository gestures after a pause, a pointer exit or a repository change", (t) => {
+    const view = main.repositoryStatusView;
+    const dispatch = t.mock.method(lumine.commands, "dispatch", () => {});
+    const send = (deltaY, timeStamp) => {
+      const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY });
+      Object.defineProperty(event, "timeStamp", { value: timeStamp });
+      view.element.dispatchEvent(event);
+      assert.equal(event.defaultPrevented, true);
+      return dispatch.mock.callCount();
+    };
+    assert.equal(send(50, 5), 0);
+    assert.equal(send(10, 520), 0);
+    assert.equal(send(50, 550), 1);
+    assert.equal(send(50, 560), 1);
+    view.element.dispatchEvent(new MouseEvent("mouseleave"));
+    assert.equal(send(10, 570), 1);
+    view.subscribeToActiveRepository({ onDidChangeStatusSnapshot: () => ({ dispose() {} }) });
+    assert.equal(send(50, 580), 1);
+    assert.equal(send(-1, 15), 1);
+    assert.equal(send(-59, 35), 2);
+    assert.deepEqual(
+      globalThis.callArgs(dispatch).map((args) => args[1]),
+      ["git-center:next-repository", "git-center:previous-repository"],
+    );
+  });
+
   it("combines line and pixel deltas and cycles at most once per wheel event", (t) => {
     const element = main.repositoryStatusView.element;
     const dispatch = t.mock.method(lumine.commands, "dispatch", () => {});
